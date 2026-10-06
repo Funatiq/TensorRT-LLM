@@ -173,6 +173,8 @@ def configure_reason(build_dir, configure_fingerprint: str, *,
       the old configuration.
     - A recorded fingerprint that differs means the configure-affecting
       arguments changed.
+    - A missing build graph manifest means the build directory needs to be
+      configured with graph auditing enabled.
     """
     if clean or first_build or configure_cmake or configure_only:
         return None
@@ -183,6 +185,8 @@ def configure_reason(build_dir, configure_fingerprint: str, *,
     if stored != configure_fingerprint:
         return (f"cmake arguments changed since last configure "
                 f"({stored[:8]} -> {configure_fingerprint[:8]}); reconfiguring")
+    if not (Path(build_dir) / "tllm_build_graph_config.tsv").is_file():
+        return "no CMake build graph manifest; reconfiguring to enable the audit"
     return None
 
 
@@ -1253,6 +1257,10 @@ def main(*,
             (build_dir /
              CONFIGURE_FINGERPRINT_FILENAME).write_text(configure_fingerprint +
                                                         "\n")
+
+        build_run(
+            f'cmake --build . --config "{build_type}" --target check-build-graph'
+        )
 
         if configure_only:
             return

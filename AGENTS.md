@@ -50,6 +50,7 @@ Python and C++ codebase with a PyTorch execution path.
 |------|---------|
 | Unit tests | `pytest tests/unittest/` |
 | C++ component tests | `cmake --build cpp/build_RelWithDebInfo --target common-tests` (also `runtime-tests`, `executor-tests`, `batch-manager-tests`, `kernel-tests`) |
+| C++ build graph | `cmake --build cpp/build_RelWithDebInfo --target check-build-graph` (use `report-build-graph` for an advisory report) |
 | C++ test scheduling | `ctest --test-dir cpp/build_RelWithDebInfo -L common --output-on-failure` (build the selected tests first) |
 | Specific test | `pytest tests/unittest/llmapi/test_llm_args.py` |
 | Pattern match | `pytest tests/unittest -k "test_llm_args"` |
@@ -250,6 +251,14 @@ and shared diagnostics.
 Before changing C++ test sources, build targets, packaging or the integration
 fixtures under `tests/integration/defs/cpp/`, read the scoped
 [C++ test guidance](cpp/tests/AGENTS.md).
+
+`scripts/build_wheel.py` runs `check-build-graph` before building the wheel.
+Executables registered with `add_tllm_gtest` depend on the audit. Their linked
+libraries can compile in parallel with it. The audit enforces transitive
+component and lightweight-test boundaries. Cycles, duplicate compilation, and
+baseline growth are advisory.
+See [C++ build graph guide](cpp/tests/README.md#audit-the-c-build-graph)
+for profile baselines and component-build measurements.
 
 ### Vendor source tools and promotion
 

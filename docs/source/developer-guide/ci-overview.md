@@ -23,6 +23,7 @@ This page explains how TensorRT‑LLM's CI is organized and how individual tests
 1. [CI pipelines](#ci-pipelines)
 2. [Test definitions](#test-definitions)
 3. [Unit tests](#unit-tests)
+   - [C++ build graph checks](#c-build-graph-checks)
 4. [Jenkins stage names](#jenkins-stage-names)
 5. [Finding the stage for a test](#finding-the-stage-for-a-test)
 6. [Waiving tests](#waiving-tests)
@@ -85,6 +86,20 @@ Example from `l0_a30.yml`:
 ## Unit tests
 
 Unit tests live under `tests/unittest/`. They are listed in the same test-db YAML files as integration tests, as entries starting with `unittest/` (see the `l0_a30.yml` example above), and run in the `jenkins/L0_Test.groovy` stages mapped to those files, like any other test.
+
+### C++ build graph checks
+
+Jenkins wheel builds run `check-build-graph` through `scripts/build_wheel.py`,
+including configure-only invocations. C++ tests registered with
+`add_tllm_gtest` also depend on the audit. It checks the configured CMake
+dependency graph and fails the build when a dependency violates the policy.
+Dependency growth, cycles, and unexplained duplicate compilation are advisory
+in CI.
+
+The audit writes `build-graph-<config>.json` in the CMake build directory. The
+CPU unit-test stage runs the audit's regression tests. For local commands,
+policy details, and baselines, see the
+[C++ test guide](source:cpp/tests/README.md#audit-the-c-build-graph).
 
 ## Jenkins stage names
 

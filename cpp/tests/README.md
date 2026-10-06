@@ -69,11 +69,19 @@ its recursive target, for example `cpp-tests-common`. Component targets such as
 `common-tests` cover migrated tests for that owner and are not interchangeable
 with directory targets.
 
-Run a built executable or its matching CTest directory:
+For example, build the common directory's executables before running its CTest
+group:
 
 ```bash
-./${CPP_BUILD_DIR}/tests/unit_tests/common/optionalRefTest
+cmake --build "${CPP_BUILD_DIR}" --target cpp-tests-common
 ctest --test-dir "${CPP_BUILD_DIR}/tests/unit_tests/common" --output-on-failure --output-junit "cpp-test-report.xml"
+```
+
+Run an individual test directly after building its target:
+
+```bash
+cmake --build "${CPP_BUILD_DIR}" --target optionalRefTest
+"${CPP_BUILD_DIR}/tests/unit_tests/common/optionalRefTest"
 ```
 
 After building all enabled tests and preparing their required resources, run
@@ -86,3 +94,82 @@ ctest --test-dir "${CPP_BUILD_DIR}" --output-on-failure --output-junit "cpp-test
 Avoid scanning a CTest directory whose executables were only partially built.
 For a single-target build, run that executable directly, as the compression and
 FMHA head-104 wrappers do.
+
+## Audit the C++ build graph
+
+Run the audit in an existing configured build:
+
+```bash
+cmake --build "${CPP_BUILD_DIR}" --target check-build-graph
+```
+
+CMake supplies the evaluated dependencies, including configuration-specific
+generator expressions, through its File API. The audit treats dependency
+violations as errors and reports the shortest paths. The
+[build-graph policy](../cmake/build_graph_policy.json) selects production
+targets by name and source directory for facade, binding, test, and benchmark
+restrictions. Component tests may link individual Torch operator families.
+The named lightweight tests also have restrictions on kernel and attention
+aggregates, and the audit checks their evaluated linker inputs for imported
+Torch libraries.
+
+Use `report-build-graph` to write the graph and findings without failing on
+dependency violations. The CMake targets write `build-graph-<config>.json` in
+the build directory. To set the report path or fail on advisories, invoke the
+checker directly:
+
+```bash
+python3 scripts/check_cpp_build_graph.py \
+  --build-dir "${CPP_BUILD_DIR}" --report /tmp/build-graph.json --strict
+```
+
+For a multi-config build, pass `--config` to the checker to select the
+configuration. Reports include compiled source ownership, compile-unit counts,
+and dependency counts. CUDA compile-unit counts measure translation units.
+
+Baselines in `cpp/cmake/build_graph_baselines/<profile-hash>.json` match the
+configured generator, build type, architecture, toolchain, and effective
+options. A missing baseline is advisory in the default check. An explicitly
+selected baseline must match the profile. After reviewing intentional
+dependency changes, regenerate the matching baseline:
+
+```bash
+python3 scripts/check_cpp_build_graph.py \
+  --build-dir "${CPP_BUILD_DIR}" --update-baseline
+```
+
+The checker refuses to capture a baseline containing dependency violations.
+Intentional duplicate compilation is recorded in the policy by source pattern
+and allowed owners, such as the MoE tests for the OSS and internal CUTLASS
+implementations.
+
+## Measure C++ component builds
+
+The [component benchmark](../../scripts/benchmark_cpp_components.py) requires
+a configured Ninja build. It records wall time, compile and link actions, and
+build metadata. The default measures an incremental build. Use
+`--clean-dependencies` to clean the selected targets and their dependencies
+between phases and measure uncached, cache-fill, warm-cache, and steady-state
+builds. This mode requires `ccache` on `PATH` and configured as both the C++
+and CUDA compiler launcher. Configure those launchers with
+`scripts/build_wheel.py --use_ccache` or set
+`CMAKE_CXX_COMPILER_LAUNCHER=ccache` and
+`CMAKE_CUDA_COMPILER_LAUNCHER=ccache` in CMake. Run the benchmark with exclusive
+use of the build directory.
+
+```bash
+python3 scripts/benchmark_cpp_components.py \
+  --build-dir "${CPP_BUILD_DIR}" \
+  --targets stringUtilsTest executorConfigTest contextTransferCoordinatorTest \
+  --jobs 16 --clean-dependencies \
+  --leaf-source cpp/tensorrt_llm/common/stringUtils.cpp \
+  --header cpp/include/tensorrt_llm/common/assert.h \
+  --output /tmp/component-builds.json
+```
+
+The cache-fill and warm-cache phases share an isolated cache across the
+selected targets. The source and header options update modification times
+temporarily and restore the timestamps after the build. The script writes a
+report after each completed phase and saves logs alongside it. Use a fresh
+output name for each clean measurement series. Steady-state timings include
+the graph audit.
