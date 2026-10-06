@@ -164,12 +164,18 @@ def _record(build_wheel, tmp_path, fingerprint):
 
 def test_matching_fingerprint_skips_configure(build_wheel, tmp_path):
     _record(build_wheel, tmp_path, "cur")
+    (tmp_path / "tllm_build_graph_config.tsv").touch()
     assert _reason(build_wheel, tmp_path, "cur") is None
+
+
+def test_missing_graph_manifest_forces_configure_with_matching_fingerprint(build_wheel, tmp_path):
+    _record(build_wheel, tmp_path, "cur")
+    assert "build graph manifest" in _reason(build_wheel, tmp_path, "cur")
 
 
 def test_changed_fingerprint_forces_configure(build_wheel, tmp_path):
     _record(build_wheel, tmp_path, "old")
-    assert _reason(build_wheel, tmp_path, "cur") is not None
+    assert "cmake arguments changed" in _reason(build_wheel, tmp_path, "cur")
 
 
 def test_missing_marker_on_existing_dir_forces_one_configure(build_wheel, tmp_path):

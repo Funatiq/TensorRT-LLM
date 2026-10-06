@@ -173,7 +173,11 @@ function(tllm_check_kernel_source_ownership)
 
   foreach(source IN LISTS inventory)
     string(SHA256 key "${source}")
-    if(NOT DEFINED owner_${key})
+    if(source IN_LIST ARG_DISABLED_SOURCES)
+      if(DEFINED owner_${key})
+        message(FATAL_ERROR "Disabled kernel source has an owner: ${source}")
+      endif()
+    elseif(NOT DEFINED owner_${key})
       message(
         FATAL_ERROR
           "Kernel source has no explicit owner: ${source}. Declare it in kernelComponents.cmake or residualKernelComponents.cmake, add its target or build directory to TARGETS or DELEGATED_DIRECTORIES in kernels/CMakeLists.txt, or explicitly list an inactive source in DISABLED_SOURCES."
