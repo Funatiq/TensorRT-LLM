@@ -34,6 +34,13 @@ scheduling `LABELS`. Pass `FULL_STACK` only when the test needs the full
 TensorRT-LLM library; component tests should link only the libraries they need.
 Include `gpu` in `LABELS` when the test requires a GPU.
 
+`FULL_STACK` links the TensorRT-LLM facade. Keep compiled components marked as
+part of the facade out of the test's explicit `LINK_LIBRARIES` list. CMake
+checks literal target names and aliases in every branch of conditional link
+expressions and inside whole-archive expressions. Interface targets,
+standalone components, external libraries, and test support libraries are
+permitted.
+
 ### Choose a build target
 
 - `google-tests`: builds all enabled native tests.

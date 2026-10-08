@@ -324,7 +324,7 @@ def test_extracted_kernel_families_preserve_product_archive_selection(tmp_path: 
     kernels = (REPO_ROOT / "cpp/tensorrt_llm/kernels/CMakeLists.txt").read_text()
     selection = kernels.split("include(kernelComponents.cmake)", 1)[1].split("# Marlin", 1)[0]
     facade = (REPO_ROOT / "cpp/tensorrt_llm/CMakeLists.txt").read_text()
-    retention = "foreach(component IN LISTS TLLM_KERNEL_COMPONENT_TARGETS)"
+    retention = "foreach(component IN LISTS TLLM_FACADE_COMPONENT_TARGETS)"
     retention += facade.split(retention, 1)[1].split("endforeach()", 1)[0] + "endforeach()"
     libraries = (
         "set(TRTLLM_LINK_LIBS" + facade.split("set(TRTLLM_LINK_LIBS", 1)[1].split(")", 1)[0] + ")"
@@ -369,6 +369,7 @@ add_library(kernels_src INTERFACE)
 target_link_libraries(kernels_src INTERFACE ${{residual_kernel_components}})
 endfunction()
 configure_components()
+set(TLLM_FACADE_COMPONENT_TARGETS ${{TLLM_KERNEL_COMPONENT_TARGETS}})
 set(SHARED_TARGET product)
 add_library(product SHARED product.cpp)
 {retention}
