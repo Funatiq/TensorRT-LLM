@@ -70,6 +70,7 @@ endfunction()
 
 function(tllm_link_kernel_facade target)
   foreach(component IN LISTS TLLM_KERNEL_COMPONENT_TARGETS)
+    set_property(TARGET ${component} PROPERTY TLLM_FACADE_COMPONENT TRUE)
     target_link_libraries(${target}
                           PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,${component}>)
     set_property(TARGET ${target} PROPERTY LINK_LIBRARY_OVERRIDE_${component}

@@ -310,6 +310,7 @@ target_link_libraries(
   ${SHARED_TARGET} PRIVATE ${TORCH_PYTHON_LIB} Python3::Python pg_utils
                            tensorrt_llm_xgrammar_static Threads::Threads)
 
+# Full-stack tests already link the compiled components packaged in the facade.
 set(TLLM_FACADE_COMPONENT_TARGETS
     ipc_nvls_memory_src
     tllm_batch_cache_transceiver
@@ -373,26 +374,25 @@ set(TLLM_FACADE_COMPONENT_TARGETS
     tllm_runtime_topology
     tllm_runtime_utils
     tllm_runtime_worker_pool
-    userbuffers_src)
+    userbuffers_src
+    fp8_blockscale_gemm_src
+    ${INTERNAL_CUTLASS_KERNELS_TARGET})
 
 if(BUILD_PYT)
   list(APPEND TLLM_FACADE_COMPONENT_TARGETS tllm_common_profiler_metadata)
 endif()
 
-foreach(component ${TLLM_FACADE_COMPONENT_TARGETS} fp8_blockscale_gemm_src
-                  ${INTERNAL_CUTLASS_KERNELS_TARGET})
+foreach(component IN LISTS TLLM_FACADE_COMPONENT_TARGETS)
+  set_property(TARGET ${component} PROPERTY TLLM_FACADE_COMPONENT TRUE)
   target_link_libraries(${SHARED_TARGET}
                         PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,${component}>)
-endforeach()
-
-# Components also link each other normally; retain all component exports here.
-foreach(component IN LISTS TLLM_FACADE_COMPONENT_TARGETS)
   set_property(TARGET ${SHARED_TARGET}
                PROPERTY LINK_LIBRARY_OVERRIDE_${component} WHOLE_ARCHIVE)
 endforeach()
 
 # Keep aggregate dependencies private and retain the explicit facade exports.
 tllm_link_kernel_facade(${SHARED_TARGET})
+set_property(TARGET kernels_src cutlass_src PROPERTY TLLM_FACADE_COMPONENT TRUE)
 
 if(TARGET ${UCX_WRAPPER_TARGET})
   add_dependencies(${SHARED_TARGET} ${UCX_WRAPPER_TARGET})
