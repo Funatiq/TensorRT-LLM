@@ -41,6 +41,25 @@ expressions and inside whole-archive expressions. Interface targets,
 standalone components, external libraries, and test support libraries are
 permitted.
 
+### Reuse production components
+
+Ordinary component tests must link the production component targets they test.
+Do not add production implementation files to a test executable's `SOURCES` or
+create a test-only copy of an existing component just to avoid its dependencies.
+Keep test fixtures and helpers separate from the production implementation.
+
+Sanitizer variants may recompile the implementation into an explicitly named,
+separate target. Reuse the production source inventory so the variant cannot
+silently omit or diverge from production code, and instrument both that
+implementation target and its test executable. Keep variant compile/link flags
+off shipped targets and do not link both implementation variants into the same
+test process. Document uninstrumented dependencies, suppressions, and the scope
+of the sanitizer evidence; instrumenting the test alone does not instrument the
+component. The optional bounce TSAN target is an existing exception. It repeats
+the production source list and links the production reactor through the
+uninstrumented NIXL wrapper. Treat its results as evidence for the instrumented
+code paths only.
+
 ### Choose a build target
 
 - `google-tests`: builds all enabled native tests.
