@@ -213,36 +213,7 @@ add_tllm_kernel_library(
   PUBLIC_LINK_LIBRARIES
   tllm::kernel_cutlass_headers)
 
-# Linux shard 0 retains cascade. The Windows facade retains its static archive.
-set(cascade_product_policy)
-if(WIN32)
-  set(cascade_product_policy PRODUCT)
-endif()
-add_tllm_kernel_library(
-  tllm_kernel_cascade_attention
-  ${cascade_product_policy}
-  DEFAULT_ARCHITECTURES
-  SOURCES
-  decoderMaskedMultiheadAttention/cascadeAttentionKernel.cu
-  LINK_LIBRARIES
-  tllm::common_environment)
-
-if(WIN32)
-  set(mmha_targets tllm::kernel_mmha_instantiations)
-  list(APPEND TLLM_KERNEL_PRODUCT_TARGETS tllm_kernel_mmha_instantiations)
-else()
-  # Cascade is owned by decoder_attention_0, which exports it to consumers.
-  set(mmha_targets ${DECODER_SHARED_TARGET_0} ${DECODER_SHARED_TARGET_1})
-endif()
-add_tllm_kernel_library(
-  tllm_kernel_mmha
-  PRODUCT
-  EXTRA_ARCHITECTURES
-  89
-  SOURCES
-  decoderMaskedMultiheadAttention.cu
-  LINK_LIBRARIES
-  ${mmha_targets})
+tllm_add_attention_decode_component()
 
 list(APPEND TLLM_KERNEL_PRODUCT_TARGETS trtllm_gen_fmha)
 

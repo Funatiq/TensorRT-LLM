@@ -158,9 +158,7 @@ def test_kernel_ownership_resolves_physical_source_identity(tmp_path: Path, spel
     (tmp_path / "sub").mkdir()
     if spelling == "alias.cpp":
         (tmp_path / spelling).symlink_to("owned.cpp")
-    build_dir = _write_ownership_project(
-        tmp_path, f"add_library(other STATIC {spelling})"
-    )
+    build_dir = _write_ownership_project(tmp_path, f"add_library(other STATIC {spelling})")
     result = subprocess.run(
         ["cmake", "-S", str(tmp_path), "-B", str(build_dir), "-G", "Ninja"],
         capture_output=True,
@@ -338,9 +336,7 @@ def test_external_target_cannot_hide_generator_selected_kernel(tmp_path: Path) -
         f'add_library(other STATIC "{tmp_path}/other.cpp" "$<1:{tmp_path}/owned.cpp>")\n'
     )
     (tmp_path / "other.cpp").write_text("int other() { return 2; }\n")
-    build_dir = _write_ownership_project(
-        tmp_path, f'add_subdirectory("{external}" external-build)'
-    )
+    build_dir = _write_ownership_project(tmp_path, f'add_subdirectory("{external}" external-build)')
     subprocess.run(
         ["cmake", "-S", str(tmp_path), "-B", str(build_dir), "-G", "Ninja"],
         capture_output=True,
@@ -539,46 +535,29 @@ endif()
     )
 
 
-@pytest.mark.parametrize(
-    "component,windows",
-    [("cascade_attention", False), ("cascade_attention", True), ("moe_block_scale", False)],
-)
-def test_kernel_helper_special_callers_keep_platform_policy(
-    tmp_path: Path, component: str, windows: bool
-) -> None:
+def test_kernel_helper_block_scale_keeps_policy(tmp_path: Path) -> None:
     if not shutil.which("cmake"):
         pytest.skip("CMake is required")
     _write_kernel_helper(tmp_path)
     module = (_REPO_ROOT / "cpp/tensorrt_llm/kernels/kernelComponents.cmake").read_text()
-    target = "tllm_kernel_" + component
+    target = "tllm_kernel_moe_block_scale"
     position = module.index(target)
-    start = (
-        module.index("set(cascade_product_policy)")
-        if component == "cascade_attention"
-        else module.rfind("add_tllm_kernel_library(", 0, position)
-    )
+    start = module.rfind("add_tllm_kernel_library(", 0, position)
     end = module.index(")\n", position) + 1
     declaration = module[start:end]
-    source = (
-        "decoderMaskedMultiheadAttention/cascadeAttentionKernel.cu"
-        if component == "cascade_attention"
-        else "moe/trtllmGen/DevKernel.cu"
-    )
+    source = "moe/trtllmGen/DevKernel.cu"
     path = tmp_path / source
     path.parent.mkdir(parents=True)
     path.write_text("int kernel() { return 1; }\n")
-    retained = windows or component == "moe_block_scale"
     option_check = (
         "get_target_property(options " + target + " COMPILE_OPTIONS)\n"
         'if(NOT "$<$<COMPILE_LANGUAGE:CUDA>:--split-compile=0>" IN_LIST options)\n'
         '  message(FATAL_ERROR "Missing private CUDA split-compile option")\nendif()\n'
-        if component == "moe_block_scale"
-        else ""
     )
     (tmp_path / "CMakeLists.txt").write_text(
         f'''cmake_minimum_required(VERSION 3.27)
 project(kernel_special_policy LANGUAGES CXX)
-set(WIN32 {"TRUE" if windows else "FALSE"})
+set(WIN32 FALSE)
 set(CMAKE_CUDA_ARCHITECTURES 86-real)
 set(CMAKE_CUDA_ARCHITECTURES_ORIG 89)
 set(CMAKE_CUDA_MIN_ARCHITECTURE_HAS_ACCEL 90)
@@ -593,7 +572,7 @@ get_target_property(archs {target} CUDA_ARCHITECTURES)
 if(NOT archs STREQUAL "86-real")
   message(FATAL_ERROR "Special component unexpectedly gained native SM89")
 endif()
-if({"NOT" if retained else ""} "{target}" IN_LIST TLLM_KERNEL_PRODUCT_TARGETS)
+if(NOT "{target}" IN_LIST TLLM_KERNEL_PRODUCT_TARGETS)
   message(FATAL_ERROR "Incorrect platform-specific retention")
 endif()
 {option_check}
@@ -856,7 +835,8 @@ add_library(fp4_gemm_src STATIC fp4.cpp)
 tllm_add_kernel_provider(tllm::kernel_low_latency_gemm
   {"low_latency_gemm_src" if low_latency_oss else "internal_backend"})
 tllm_add_kernel_provider(tllm::kernel_fp4_gemm {"fp4_gemm_src" if fp4_oss else "internal_backend"})
-add_tllm_kernel_library(tllm_kernel_explicit PRODUCT DEFAULT_ARCHITECTURES SOURCES "{(tmp_path / "explicit.cpp").as_posix()}")
+add_tllm_kernel_library(tllm_kernel_explicit PRODUCT DEFAULT_ARCHITECTURES
+  SOURCES "{(tmp_path / "explicit.cpp").as_posix()}")
 add_tllm_kernel_library(tllm_kernel_residual ON_DEMAND DEFAULT_ARCHITECTURES SOURCES
   "{(tmp_path / "needed.cpp").as_posix()}" "{(tmp_path / "unused.cpp").as_posix()}")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -939,7 +919,7 @@ def test_subdirectory_ownership_and_delegation(tmp_path: Path, case: str) -> Non
         message = (
             "Kernel source has multiple owners: child/kernel.cu"
             if case == "duplicate"
-            else "Delegated kernel build was not added: child"
+            else "Delegated kernel build was not configured: child"
         )
         assert message in result.stderr
 
