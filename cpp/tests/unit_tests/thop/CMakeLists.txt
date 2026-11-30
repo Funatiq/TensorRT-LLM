@@ -84,7 +84,7 @@ if(${BUILD_PYT})
     add_tllm_gtest(
       torch${family}RegistrationTest
       OWNER
-      runtime
+      thop
       SOURCES
       torch${family}RegistrationTest.cpp
       LINK_LIBRARIES
