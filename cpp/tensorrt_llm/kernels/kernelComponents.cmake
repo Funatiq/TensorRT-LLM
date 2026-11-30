@@ -32,18 +32,28 @@ set_property(TARGET tllm_kernel_mhc_sm103 PROPERTY POSITION_INDEPENDENT_CODE ON)
 set_property(TARGET tllm_kernel_mhc_sm103 PROPERTY CUDA_RESOLVE_DEVICE_SYMBOLS
                                                    ON)
 target_link_libraries(tllm_kernel_mhc_sm103 PUBLIC tllm::common_cuda)
-list(APPEND TLLM_KERNEL_COMPONENT_TARGETS tllm_kernel_mhc_sm103)
+list(APPEND TLLM_KERNEL_PRODUCT_TARGETS tllm_kernel_mhc_sm103)
 
 if(ENABLE_MULTI_DEVICE)
   add_tllm_kernel_library(
-    tllm_kernel_custom_all_reduce SOURCES customAllReduceKernels.cu
-    LINK_LIBRARIES tllm::common_environment)
+    tllm_kernel_custom_all_reduce
+    PRODUCT
+    EXTRA_ARCHITECTURES
+    89
+    SOURCES
+    customAllReduceKernels.cu
+    LINK_LIBRARIES
+    tllm::common_environment)
 endif()
 
-add_tllm_kernel_library(tllm_kernel_rms_norm SOURCES rmsnormKernels.cu)
+add_tllm_kernel_library(tllm_kernel_rms_norm PRODUCT EXTRA_ARCHITECTURES 89
+                        SOURCES rmsnormKernels.cu)
 
 add_tllm_kernel_library(
   tllm_kernel_all_reduce_fusion
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
   SOURCES
   communicationKernels/allReduceFusionKernels.cu
   communicationKernels/allReduceWorkspace.cu
@@ -58,14 +68,24 @@ if(NOT USING_OSS_CUTLASS_ALLREDUCE_GEMM)
                         INTERFACE ${INTERNAL_CUTLASS_KERNELS_TARGET})
 endif()
 
-add_tllm_kernel_library(tllm_kernel_logits SOURCES logitsBitmask.cu)
+add_tllm_kernel_library(tllm_kernel_logits PRODUCT EXTRA_ARCHITECTURES 89
+                        SOURCES logitsBitmask.cu)
 
 add_tllm_kernel_library(
-  tllm_kernel_nvfp4_cold_page SOURCES nvfp4ColdPageKernels.cu LINK_LIBRARIES
+  tllm_kernel_nvfp4_cold_page
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
+  SOURCES
+  nvfp4ColdPageKernels.cu
+  LINK_LIBRARIES
   tllm::common_environment)
 
 add_tllm_kernel_library(
   tllm_kernel_unfused_attention
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
   SOURCES
   attentionMask.cu
   gptKernels.cu
@@ -84,29 +104,58 @@ add_tllm_kernel_library(
   LINK_LIBRARIES
   tllm::common_environment)
 
-add_tllm_kernel_library(tllm_kernel_sparse_attention SOURCES
-                        sparseAttentionKernels.cu)
-
-add_tllm_kernel_library(tllm_kernel_mla SOURCES mlaKernels.cu LINK_LIBRARIES
-                        tllm::common_environment)
+add_tllm_kernel_library(
+  tllm_kernel_sparse_attention PRODUCT EXTRA_ARCHITECTURES 89 SOURCES
+  sparseAttentionKernels.cu)
 
 add_tllm_kernel_library(
-  tllm_kernel_mla_chunked_prefill SOURCES mlaChunkedPrefill.cu LINK_LIBRARIES
+  tllm_kernel_mla
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
+  SOURCES
+  mlaKernels.cu
+  LINK_LIBRARIES
+  tllm::common_environment)
+
+add_tllm_kernel_library(
+  tllm_kernel_mla_chunked_prefill
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
+  SOURCES
+  mlaChunkedPrefill.cu
+  LINK_LIBRARIES
   tllm::kernel_cutlass_headers)
 
 add_tllm_kernel_library(
-  tllm_kernel_moe_communication SOURCES
-  moe/communication/fusedMoeCommKernels.cu LINK_LIBRARIES
-  tllm::common_environment CUDA::cuda_driver)
+  tllm_kernel_moe_communication
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
+  SOURCES
+  moe/communication/fusedMoeCommKernels.cu
+  LINK_LIBRARIES
+  tllm::common_environment
+  CUDA::cuda_driver)
 
 add_tllm_kernel_library(
-  tllm_kernel_moe_load_balance SOURCES moe/loadBalance/moeLoadBalanceKernels.cu
-  moe/loadBalance/adaptiveEplbKernels.cu LINK_LIBRARIES
+  tllm_kernel_moe_load_balance
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
+  SOURCES
+  moe/loadBalance/moeLoadBalanceKernels.cu
+  moe/loadBalance/adaptiveEplbKernels.cu
+  LINK_LIBRARIES
   tllm::common_environment)
 
 if(USING_OSS_CUTLASS_MOE_GEMM)
   add_tllm_kernel_library(
     tllm_kernel_moe_lora
+    PRODUCT
+    EXTRA_ARCHITECTURES
+    89
     SOURCES
     moe/cutlass/moe_lora_pointer_expand.cu
     moe/cutlass/moe_lora_problem_builder.cu
@@ -116,11 +165,21 @@ if(USING_OSS_CUTLASS_MOE_GEMM)
 endif()
 
 add_tllm_kernel_library(
-  tllm_kernel_attention_mask SOURCES trtllmGenKernels/fmha/prepareCustomMask.cu
-  LINK_LIBRARIES trtllm_gen_fmha_interface tllm::kernel_cutlass_headers)
+  tllm_kernel_attention_mask
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
+  SOURCES
+  trtllmGenKernels/fmha/prepareCustomMask.cu
+  LINK_LIBRARIES
+  trtllm_gen_fmha_interface
+  tllm::kernel_cutlass_headers)
 
 add_tllm_kernel_library(
   tllm_kernel_cuda_core_gemm
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
   SOURCES
   cudaCoreGemm/cudaCoreGemm.cu
   LINK_LIBRARIES
@@ -129,45 +188,69 @@ add_tllm_kernel_library(
   tllm::kernel_cutlass_headers)
 
 add_tllm_kernel_library(
-  tllm_kernel_gemm_utilities SOURCES cutlass_kernels/cutlass_heuristic.cpp
-  cutlass_kernels/cutlass_preprocessors.cpp PUBLIC_LINK_LIBRARIES
+  tllm_kernel_gemm_utilities
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
+  SOURCES
+  cutlass_kernels/cutlass_heuristic.cpp
+  cutlass_kernels/cutlass_preprocessors.cpp
+  PUBLIC_LINK_LIBRARIES
   tllm::kernel_cutlass_headers)
 
-list(APPEND TLLM_KERNEL_COMPONENT_TARGETS
-     trtllm_gen_fp8_block_scale_moe_routing)
+list(APPEND TLLM_KERNEL_PRODUCT_TARGETS trtllm_gen_fp8_block_scale_moe_routing)
 
+# Block-scale kernels use the configured architectures and unrestricted split
+# compilation.
 add_tllm_kernel_library(
-  tllm_kernel_moe_block_scale SOURCES moe/trtllmGen/DevKernel.cu
-  PUBLIC_LINK_LIBRARIES tllm::kernel_cutlass_headers)
+  tllm_kernel_moe_block_scale
+  PRODUCT
+  DEFAULT_ARCHITECTURES
+  COMPILE_OPTIONS
+  "$<$<COMPILE_LANGUAGE:CUDA>:--split-compile=0>"
+  SOURCES
+  moe/trtllmGen/DevKernel.cu
+  PUBLIC_LINK_LIBRARIES
+  tllm::kernel_cutlass_headers)
 
-set_property(TARGET tllm_kernel_moe_block_scale
-             PROPERTY CUDA_ARCHITECTURES "${CMAKE_CUDA_ARCHITECTURES}")
-target_compile_options(tllm_kernel_moe_block_scale
-                       PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--split-compile=0>)
-
+# Linux shard 0 retains cascade. The Windows facade retains its static archive.
+set(cascade_product_policy)
+if(WIN32)
+  set(cascade_product_policy PRODUCT)
+endif()
 add_tllm_kernel_library(
-  tllm_kernel_cascade_attention SOURCES
-  decoderMaskedMultiheadAttention/cascadeAttentionKernel.cu LINK_LIBRARIES
+  tllm_kernel_cascade_attention
+  ${cascade_product_policy}
+  DEFAULT_ARCHITECTURES
+  SOURCES
+  decoderMaskedMultiheadAttention/cascadeAttentionKernel.cu
+  LINK_LIBRARIES
   tllm::common_environment)
-set_property(TARGET tllm_kernel_cascade_attention
-             PROPERTY CUDA_ARCHITECTURES "${CMAKE_CUDA_ARCHITECTURES}")
 
 if(WIN32)
   set(mmha_targets tllm::kernel_mmha_instantiations)
-  list(APPEND TLLM_KERNEL_COMPONENT_TARGETS tllm_kernel_mmha_instantiations)
+  list(APPEND TLLM_KERNEL_PRODUCT_TARGETS tllm_kernel_mmha_instantiations)
 else()
   # Cascade is owned by decoder_attention_0, which exports it to consumers.
-  list(REMOVE_ITEM TLLM_KERNEL_COMPONENT_TARGETS tllm_kernel_cascade_attention)
   set(mmha_targets ${DECODER_SHARED_TARGET_0} ${DECODER_SHARED_TARGET_1})
 endif()
 add_tllm_kernel_library(
-  tllm_kernel_mmha SOURCES decoderMaskedMultiheadAttention.cu LINK_LIBRARIES
+  tllm_kernel_mmha
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
+  SOURCES
+  decoderMaskedMultiheadAttention.cu
+  LINK_LIBRARIES
   ${mmha_targets})
 
-list(APPEND TLLM_KERNEL_COMPONENT_TARGETS trtllm_gen_fmha)
+list(APPEND TLLM_KERNEL_PRODUCT_TARGETS trtllm_gen_fmha)
 
 add_tllm_kernel_library(
   tllm_kernel_lora
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
   SOURCES
   groupGemm.cu
   splitkGroupGemm.cu
@@ -179,11 +262,18 @@ add_tllm_kernel_library(
   LINK_LIBRARIES
   tllm::common_environment)
 
-add_tllm_kernel_library(tllm_kernel_quantization SOURCES quantization.cu
-                        LINK_LIBRARIES tllm::common_environment)
+add_tllm_kernel_library(
+  tllm_kernel_quantization
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
+  SOURCES
+  quantization.cu
+  LINK_LIBRARIES
+  tllm::common_environment)
 
-add_tllm_kernel_library(tllm_kernel_pre_quant_scale SOURCES
-                        preQuantScaleKernel.cu)
+add_tllm_kernel_library(tllm_kernel_pre_quant_scale PRODUCT EXTRA_ARCHITECTURES
+                        89 SOURCES preQuantScaleKernel.cu)
 
 add_library(tllm_kernel_moe_internal INTERFACE)
 add_library(tllm::kernel_moe_internal ALIAS tllm_kernel_moe_internal)

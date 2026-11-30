@@ -97,8 +97,9 @@ FMHA head-104 wrappers do.
 
 ### Kernel components and Torch operator families
 
-Kernel declarations use `ON_DEMAND` when only referenced archive members should
-be selected. Components without it retain their exports in `libtensorrt_llm.so`.
+Kernel declarations use `ON_DEMAND` to select referenced archive members through
+`kernels_src`. `PRODUCT` retains all component exports in `libtensorrt_llm.so`.
+A component without either option is an ordinary utility dependency.
 File placement does not select the retention policy. Consumers of an on-demand
 component must declare its `tllm::kernel_*` target directly.
 

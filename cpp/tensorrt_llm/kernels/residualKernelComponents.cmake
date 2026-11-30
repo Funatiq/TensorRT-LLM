@@ -15,6 +15,8 @@
 
 add_tllm_kernel_library(
   tllm_kernel_tensor_operations
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   convertReqIndexToGlobal.cu
@@ -24,6 +26,8 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_cache_indexing
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   deepseekV4BlockTable.cu
@@ -34,6 +38,8 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_indexer
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   indexerTopK.cu
@@ -44,6 +50,8 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_normalization
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   layernormKernels.cu
@@ -54,6 +62,8 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_activation_quantization
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   arcquantFP4.cu
@@ -66,6 +76,8 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_dit
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   fusedAdaptiveLayerNormKernel.cu
@@ -80,6 +92,8 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_ulysses
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   ulyssesPermuteScatterKernel.cu
@@ -89,6 +103,8 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_attention_utilities
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   blockCausalLayout.cu
@@ -102,6 +118,8 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_communication
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   communicationKernels/MiniMaxReduceRMSKernel.cu
@@ -116,6 +134,8 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_moe_prepare
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   moe/communication/megaMoePrepareKernel.cu
@@ -129,6 +149,8 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_moe_custom_routing
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   moe/routing/customMoeRoutingKernels.cu
@@ -138,6 +160,8 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_speculative_decoding
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   speculativeDecoding/chainSpeculativeSamplingKernels.cu
@@ -148,6 +172,8 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_recurrent
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   mambaConv1dKernels.cu
@@ -156,14 +182,29 @@ add_tllm_kernel_library(
   LINK_LIBRARIES
   tllm::common_environment)
 
-add_tllm_kernel_library(tllm_kernel_stream ON_DEMAND SOURCES delayStream.cu
-                        globalTimerKernel.cu globaltimerStamp.cu)
+add_tllm_kernel_library(
+  tllm_kernel_stream
+  EXTRA_ARCHITECTURES
+  89
+  ON_DEMAND
+  SOURCES
+  delayStream.cu
+  globalTimerKernel.cu
+  globaltimerStamp.cu)
 
-add_tllm_kernel_library(tllm_kernel_qserve_gemm ON_DEMAND SOURCES
-                        qserveGemmPerChannel.cu qserveGemmPerGroup.cu)
+add_tllm_kernel_library(
+  tllm_kernel_qserve_gemm
+  EXTRA_ARCHITECTURES
+  89
+  ON_DEMAND
+  SOURCES
+  qserveGemmPerChannel.cu
+  qserveGemmPerGroup.cu)
 
 add_tllm_kernel_library(
   tllm_kernel_cuda_core_gemm_nvfp4
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   cudaCoreGemm/cudaCoreGemmNVFP4.cu
@@ -174,6 +215,8 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_grouped_gemm
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   cuda_graph_grouped_gemm.cu
@@ -186,6 +229,8 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_tiny_gemm
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   tinygemm2/tinygemm2_cuda.cu
@@ -197,6 +242,8 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_minimax_m3
+  EXTRA_ARCHITECTURES
+  89
   ON_DEMAND
   SOURCES
   minimaxM3/draftStep.cu
@@ -216,5 +263,5 @@ add_tllm_kernel_library(
   tllm::common_environment
   CUDA::cuda_driver)
 
-add_tllm_kernel_library(tllm_kernel_lm_head_argmax ON_DEMAND SOURCES
-                        lmHeadArgmax/lmHeadArgmax.cu)
+add_tllm_kernel_library(tllm_kernel_lm_head_argmax EXTRA_ARCHITECTURES 89
+                        ON_DEMAND SOURCES lmHeadArgmax/lmHeadArgmax.cu)

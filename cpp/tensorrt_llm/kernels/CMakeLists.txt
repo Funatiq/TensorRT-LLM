@@ -66,8 +66,8 @@ endif()
 
 include(kernelComponents.cmake)
 include(residualKernelComponents.cmake)
-set(TLLM_KERNEL_COMPONENT_TARGETS
-    ${TLLM_KERNEL_COMPONENT_TARGETS}
+set(TLLM_KERNEL_PRODUCT_TARGETS
+    ${TLLM_KERNEL_PRODUCT_TARGETS}
     PARENT_SCOPE)
 
 # Marlin builds Ada/Hopper and SM12x kernels; unsupported device passes emit
