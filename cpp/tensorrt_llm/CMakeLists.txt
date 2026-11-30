@@ -382,7 +382,7 @@ set(TLLM_FACADE_COMPONENT_TARGETS
     userbuffers_src
     fp8_blockscale_gemm_src
     ${INTERNAL_CUTLASS_KERNELS_TARGET}
-    ${TLLM_KERNEL_COMPONENT_TARGETS})
+    ${TLLM_KERNEL_PRODUCT_TARGETS})
 
 if(BUILD_PYT)
   list(APPEND TLLM_FACADE_COMPONENT_TARGETS tllm_common_profiler_metadata)

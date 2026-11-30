@@ -13,12 +13,24 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 
+# These production families are also exposed through the kernels_src
+# compatibility archive.
 add_tllm_kernel_library(
-  tllm_kernel_tensor_operations SOURCES convertReqIndexToGlobal.cu
-  cumsumLastDim.cu lookupKernels.cu rotateRows.cu)
+  tllm_kernel_tensor_operations
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
+  SOURCES
+  convertReqIndexToGlobal.cu
+  cumsumLastDim.cu
+  lookupKernels.cu
+  rotateRows.cu)
 
 add_tllm_kernel_library(
   tllm_kernel_cache_indexing
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
   SOURCES
   deepseekV4BlockTable.cu
   indexerKCacheGather.cu
@@ -28,6 +40,9 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_indexer
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
   SOURCES
   indexerTopK.cu
   minimaxM3Fp8IndexerKernel.cu
@@ -37,6 +52,9 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_normalization
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
   SOURCES
   layernormKernels.cu
   deepseekV4QNormKernel.cu
@@ -46,6 +64,9 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_activation_quantization
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
   SOURCES
   arcquantFP4.cu
   fp8PerTokenQuant/fp8_per_token_quant.cu
@@ -57,6 +78,9 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_dit
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
   SOURCES
   fusedAdaptiveLayerNormKernel.cu
   fusedDiTGateResidNormShiftScaleKernel.cu
@@ -69,11 +93,21 @@ add_tllm_kernel_library(
   tllm::common_environment)
 
 add_tllm_kernel_library(
-  tllm_kernel_ulysses SOURCES ulyssesPermuteScatterKernel.cu
-  ulyssesPostUnscatterKernel.cu LINK_LIBRARIES tllm::common_environment)
+  tllm_kernel_ulysses
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
+  SOURCES
+  ulyssesPermuteScatterKernel.cu
+  ulyssesPostUnscatterKernel.cu
+  LINK_LIBRARIES
+  tllm::common_environment)
 
 add_tllm_kernel_library(
   tllm_kernel_attention_utilities
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
   SOURCES
   blockCausalLayout.cu
   buildRelativeAttentionBiasKernel.cu
@@ -86,6 +120,9 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_communication
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
   SOURCES
   communicationKernels/MiniMaxReduceRMSKernel.cu
   communicationKernels/customLowPrecisionAllReduceKernels.cu
@@ -99,6 +136,9 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_moe_prepare
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
   SOURCES
   moe/communication/megaMoePrepareKernel.cu
   moe/communication/moeAllReduceFusionKernels.cu
@@ -110,11 +150,21 @@ add_tllm_kernel_library(
   tllm::common_environment)
 
 add_tllm_kernel_library(
-  tllm_kernel_moe_custom_routing SOURCES moe/routing/customMoeRoutingKernels.cu
-  noAuxTcKernels.cu LINK_LIBRARIES tllm::common_environment)
+  tllm_kernel_moe_custom_routing
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
+  SOURCES
+  moe/routing/customMoeRoutingKernels.cu
+  noAuxTcKernels.cu
+  LINK_LIBRARIES
+  tllm::common_environment)
 
 add_tllm_kernel_library(
   tllm_kernel_speculative_decoding
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
   SOURCES
   speculativeDecoding/chainSpeculativeSamplingKernels.cu
   speculativeDecoding/dynamicTreeKernels.cu
@@ -122,21 +172,50 @@ add_tllm_kernel_library(
   speculativeDecoding/mtpKernels.cu
   speculativeDecoding/suffixAutomaton/suffixAutomatonKernels.cu)
 
-add_tllm_kernel_library(tllm_kernel_recurrent SOURCES mambaConv1dKernels.cu
-                        lruKernel.cu gdnVerifyKernels.cu)
-
-add_tllm_kernel_library(tllm_kernel_stream SOURCES delayStream.cu
-                        globalTimerKernel.cu)
-
-add_tllm_kernel_library(tllm_kernel_qserve_gemm SOURCES qserveGemmPerChannel.cu
-                        qserveGemmPerGroup.cu)
+add_tllm_kernel_library(
+  tllm_kernel_recurrent
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
+  SOURCES
+  mambaConv1dKernels.cu
+  lruKernel.cu
+  gdnVerifyKernels.cu)
 
 add_tllm_kernel_library(
-  tllm_kernel_cuda_core_gemm_nvfp4 SOURCES cudaCoreGemm/cudaCoreGemmNVFP4.cu
-  LINK_LIBRARIES tllm::kernel_cutlass_headers tllm::common_environment)
+  tllm_kernel_stream
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
+  SOURCES
+  delayStream.cu
+  globalTimerKernel.cu)
+
+add_tllm_kernel_library(
+  tllm_kernel_qserve_gemm
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
+  SOURCES
+  qserveGemmPerChannel.cu
+  qserveGemmPerGroup.cu)
+
+add_tllm_kernel_library(
+  tllm_kernel_cuda_core_gemm_nvfp4
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
+  SOURCES
+  cudaCoreGemm/cudaCoreGemmNVFP4.cu
+  LINK_LIBRARIES
+  tllm::kernel_cutlass_headers
+  tllm::common_environment)
 
 add_tllm_kernel_library(
   tllm_kernel_grouped_gemm
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
   SOURCES
   cuda_graph_grouped_gemm.cu
   PUBLIC_LINK_LIBRARIES
@@ -147,6 +226,9 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_tiny_gemm
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
   SOURCES
   tinygemm2/tinygemm2_cuda.cu
   LINK_LIBRARIES
@@ -156,6 +238,9 @@ add_tllm_kernel_library(
 
 add_tllm_kernel_library(
   tllm_kernel_minimax_m3
+  PRODUCT
+  EXTRA_ARCHITECTURES
+  89
   SOURCES
   minimaxM3/draftStep.cu
   minimaxM3/mcAllreduceNorm.cu
@@ -176,5 +261,5 @@ add_tllm_kernel_library(
   tllm::common_environment
   CUDA::cuda_driver)
 
-add_tllm_kernel_library(tllm_kernel_lm_head_argmax SOURCES
-                        lmHeadArgmax/lmHeadArgmax.cu)
+add_tllm_kernel_library(tllm_kernel_lm_head_argmax PRODUCT EXTRA_ARCHITECTURES
+                        89 SOURCES lmHeadArgmax/lmHeadArgmax.cu)

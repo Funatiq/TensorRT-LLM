@@ -63,15 +63,15 @@ if(FAST_BUILD)
 endif()
 
 include(kernelComponents.cmake)
-set(existing_kernel_components ${TLLM_KERNEL_COMPONENT_TARGETS})
+set(existing_kernel_components ${TLLM_KERNEL_PRODUCT_TARGETS})
 include(residualKernelComponents.cmake)
-set(residual_kernel_components ${TLLM_KERNEL_COMPONENT_TARGETS})
+set(residual_kernel_components ${TLLM_KERNEL_PRODUCT_TARGETS})
 list(REMOVE_ITEM residual_kernel_components ${existing_kernel_components})
 # Residual families are dependencies of kernels_src. Select their needed archive
 # members at the final link instead of retaining every kernel in every family.
-set(TLLM_KERNEL_COMPONENT_TARGETS ${existing_kernel_components})
-set(TLLM_KERNEL_COMPONENT_TARGETS
-    ${TLLM_KERNEL_COMPONENT_TARGETS}
+set(TLLM_KERNEL_PRODUCT_TARGETS ${existing_kernel_components})
+set(TLLM_KERNEL_PRODUCT_TARGETS
+    ${TLLM_KERNEL_PRODUCT_TARGETS}
     PARENT_SCOPE)
 
 # Marlin owns its architecture-scoped translation units; kernels_src packages

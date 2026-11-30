@@ -383,22 +383,31 @@ def test_missing_kernel_manifest_stops_direct_compilation(tmp_path: Path) -> Non
     assert not list(build_dir.rglob("*.o"))
 
 
-def test_kernel_helper_keeps_implementation_usage_private(tmp_path: Path) -> None:
-    if not shutil.which("cmake") or not shutil.which("ninja"):
-        pytest.skip("CMake and Ninja are required for kernel helper integration coverage")
+def _write_kernel_helper(tmp_path: Path) -> None:
     module = (REPO_ROOT / "cpp/tensorrt_llm/kernels/kernelComponents.cmake").read_text()
     start = module.index("function(add_tllm_kernel_library target)")
     end = module.index("endfunction()", start) + len("endfunction()")
-    (tmp_path / "helper.cmake").write_text(module[start:end] + "\n")
+    architectures = REPO_ROOT / "cpp/cmake/modules/cuda_configuration.cmake"
+    (tmp_path / "helper.cmake").write_text(
+        f'include("{architectures.as_posix()}")\n' + module[start:end] + "\n"
+    )
+
+
+def test_kernel_helper_keeps_implementation_usage_private(tmp_path: Path) -> None:
+    if not shutil.which("cmake") or not shutil.which("ninja"):
+        pytest.skip("CMake and Ninja are required for kernel helper integration coverage")
+    _write_kernel_helper(tmp_path)
     (tmp_path / "public.h").write_text("int component();\n")
     (tmp_path / "private.h").write_text("int implementation();\n")
     (tmp_path / "implementation.cpp").write_text("int implementation() { return 7; }\n")
     (tmp_path / "component.cpp").write_text(
         '#include "private.h"\n#ifndef PRIVATE_USAGE\n#error Missing private usage\n#endif\n'
+        "#ifndef PRIVATE_KERNEL_OPTION\n#error Missing private kernel compile option\n#endif\n"
         "int component() { return implementation(); }\n"
     )
     (tmp_path / "consumer.cpp").write_text(
         '#include "public.h"\n#ifdef PRIVATE_USAGE\n#error Private usage leaked\n#endif\n'
+        "#ifdef PRIVATE_KERNEL_OPTION\n#error Kernel compile option leaked\n#endif\n"
         "#ifndef PUBLIC_USAGE\n#error Missing public usage\n#endif\n"
         "int main() { return component() == 7 ? 0 : 1; }\n"
     )
@@ -414,7 +423,8 @@ target_compile_definitions(public_headers INTERFACE PUBLIC_USAGE)
 add_library(implementation STATIC implementation.cpp)
 target_compile_definitions(implementation INTERFACE PRIVATE_USAGE)
 include(helper.cmake)
-add_tllm_kernel_library(tllm_kernel_example SOURCES component.cpp
+add_tllm_kernel_library(tllm_kernel_example DEFAULT_ARCHITECTURES SOURCES component.cpp
+  COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CXX>:-DPRIVATE_KERNEL_OPTION>"
   LINK_LIBRARIES implementation PUBLIC_LINK_LIBRARIES public_headers)
 add_executable(consumer consumer.cpp)
 target_link_libraries(consumer PRIVATE tllm::kernel_example)
@@ -437,6 +447,240 @@ target_link_libraries(consumer PRIVATE tllm::kernel_example)
     )
     executable = "consumer.exe" if sys.platform == "win32" else "consumer"
     subprocess.run([str(build_dir / executable)], check=True, timeout=30)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "diagnostic"),
+    [
+        ("SOURCES component.cpp", "choose DEFAULT_ARCHITECTURES or EXTRA_ARCHITECTURES"),
+        (
+            "DEFAULT_ARCHITECTURES EXTRA_ARCHITECTURES 89 SOURCES component.cpp",
+            "architecture policies are mutually exclusive",
+        ),
+        ("DEFAULT_ARCHITECTURES", "explicit kernel sources are required"),
+        ("DEFAULT_ARCHITECTURES SOURCES", "invalid or incomplete kernel arguments"),
+        (
+            "DEFAULT_ARCHITECTURES EXTRA_ARCHITECTURES SOURCES component.cpp",
+            "invalid or incomplete kernel arguments",
+        ),
+        (
+            "DEFAULT_ARCHITECTURES COMPILE_OPTIONS SOURCES component.cpp",
+            "invalid or incomplete kernel arguments",
+        ),
+        (
+            "DEFAULT_ARCHITECTURES UNKNOWN_OPTION SOURCES component.cpp",
+            "invalid or incomplete kernel arguments",
+        ),
+    ],
+)
+def test_kernel_helper_rejects_ambiguous_or_incomplete_policy(
+    tmp_path: Path, arguments: str, diagnostic: str
+) -> None:
+    if not shutil.which("cmake"):
+        pytest.skip("CMake is required")
+    _write_kernel_helper(tmp_path)
+    (tmp_path / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.27)\nproject(invalid_policy LANGUAGES NONE)\n"
+        f"include(helper.cmake)\nadd_tllm_kernel_library(tllm_kernel_invalid {arguments})\n"
+    )
+    result = subprocess.run(
+        ["cmake", "-S", str(tmp_path), "-B", str(tmp_path / "build")],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode
+    assert diagnostic in " ".join(result.stderr.split())
+
+
+@pytest.mark.parametrize("requested", ["80", "89"])
+def test_kernel_helper_architectures_and_product_opt_in(tmp_path: Path, requested: str) -> None:
+    if not shutil.which("cmake"):
+        pytest.skip("CMake is required")
+    _write_kernel_helper(tmp_path)
+    (tmp_path / "component.cpp").write_text("int component() { return 1; }\n")
+    base = "80-real" if requested == "80" else "86-real"
+    expected = base if requested == "80" else base + ";89-real"
+    (tmp_path / "CMakeLists.txt").write_text(
+        f'''cmake_minimum_required(VERSION 3.27)
+project(kernel_policy LANGUAGES CXX)
+set(CMAKE_CUDA_ARCHITECTURES "{base}")
+set(CMAKE_CUDA_ARCHITECTURES_ORIG {requested})
+set(CMAKE_CUDA_MIN_ARCHITECTURE_HAS_ACCEL 90)
+add_library(common INTERFACE)
+add_library(tllm::common_cuda ALIAS common)
+include(helper.cmake)
+add_tllm_kernel_library(tllm_kernel_product PRODUCT EXTRA_ARCHITECTURES 89 SOURCES component.cpp)
+add_tllm_kernel_library(tllm_kernel_default DEFAULT_ARCHITECTURES SOURCES component.cpp)
+add_tllm_kernel_library(tllm_kernel_other EXTRA_ARCHITECTURES 90 SOURCES component.cpp)
+get_target_property(product_archs tllm_kernel_product CUDA_ARCHITECTURES)
+get_target_property(default_archs tllm_kernel_default CUDA_ARCHITECTURES)
+get_target_property(other_archs tllm_kernel_other CUDA_ARCHITECTURES)
+if(NOT product_archs STREQUAL "{expected}" OR NOT default_archs STREQUAL "{base}"
+   OR NOT other_archs STREQUAL "{base}" OR NOT CMAKE_CUDA_ARCHITECTURES STREQUAL "{base}")
+  message(FATAL_ERROR "Architecture policy changed coverage or leaked to another target")
+endif()
+if(NOT TLLM_KERNEL_PRODUCT_TARGETS STREQUAL "tllm_kernel_product")
+  message(FATAL_ERROR "Only explicitly retained components may enter the product list")
+endif()
+'''
+    )
+    subprocess.run(
+        ["cmake", "-S", str(tmp_path), "-B", str(tmp_path / "build")],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+
+
+@pytest.mark.parametrize(
+    "component,windows",
+    [("cascade_attention", False), ("cascade_attention", True), ("moe_block_scale", False)],
+)
+def test_kernel_helper_special_callers_keep_platform_policy(
+    tmp_path: Path, component: str, windows: bool
+) -> None:
+    if not shutil.which("cmake"):
+        pytest.skip("CMake is required")
+    _write_kernel_helper(tmp_path)
+    module = (REPO_ROOT / "cpp/tensorrt_llm/kernels/kernelComponents.cmake").read_text()
+    target = "tllm_kernel_" + component
+    position = module.index(target, module.index("endfunction()"))
+    start = (
+        module.index("set(cascade_product_policy)")
+        if component == "cascade_attention"
+        else module.rfind("add_tllm_kernel_library(", 0, position)
+    )
+    end = module.index(")\n", position) + 1
+    declaration = module[start:end]
+    source = (
+        "decoderMaskedMultiheadAttention/cascadeAttentionKernel.cu"
+        if component == "cascade_attention"
+        else "moe/trtllmGen/DevKernel.cu"
+    )
+    path = tmp_path / source
+    path.parent.mkdir(parents=True)
+    path.write_text("int kernel() { return 1; }\n")
+    retained = windows or component == "moe_block_scale"
+    option_check = (
+        "get_target_property(options " + target + " COMPILE_OPTIONS)\n"
+        'if(NOT "$<$<COMPILE_LANGUAGE:CUDA>:--split-compile=0>" IN_LIST options)\n'
+        '  message(FATAL_ERROR "Missing private CUDA split-compile option")\nendif()\n'
+        if component == "moe_block_scale"
+        else ""
+    )
+    (tmp_path / "CMakeLists.txt").write_text(
+        f'''cmake_minimum_required(VERSION 3.27)
+project(kernel_special_policy LANGUAGES CXX)
+set(WIN32 {"TRUE" if windows else "FALSE"})
+set(CMAKE_CUDA_ARCHITECTURES 86-real)
+set(CMAKE_CUDA_ARCHITECTURES_ORIG 89)
+set(CMAKE_CUDA_MIN_ARCHITECTURE_HAS_ACCEL 90)
+set_source_files_properties("{source}" PROPERTIES LANGUAGE CXX)
+add_library(common INTERFACE)
+add_library(tllm::common_cuda ALIAS common)
+add_library(tllm::common_environment ALIAS common)
+add_library(tllm::kernel_cutlass_headers ALIAS common)
+include(helper.cmake)
+{declaration}
+get_target_property(archs {target} CUDA_ARCHITECTURES)
+if(NOT archs STREQUAL "86-real")
+  message(FATAL_ERROR "Special component unexpectedly gained native SM89")
+endif()
+if({"NOT" if retained else ""} "{target}" IN_LIST TLLM_KERNEL_PRODUCT_TARGETS)
+  message(FATAL_ERROR "Incorrect platform-specific retention")
+endif()
+{option_check}
+'''
+    )
+    subprocess.run(
+        ["cmake", "-S", str(tmp_path), "-B", str(tmp_path / "build")],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+
+
+@pytest.mark.parametrize("build_tests", [False, True])
+def test_kernel_product_retention_preserves_exports_without_test_payload(
+    tmp_path: Path, build_tests: bool
+) -> None:
+    if sys.platform != "linux" or not all(shutil.which(tool) for tool in ("cmake", "ninja", "nm")):
+        pytest.skip("Linux, CMake, Ninja and nm are required for final-link coverage")
+    _write_kernel_helper(tmp_path)
+    for name, body in {
+        "product.cpp": 'extern "C" int retainedProduct() { return 42; }\n',
+        "used.cpp": 'extern "C" int utilityUsed() { return 7; }\n',
+        "unused.cpp": 'extern "C" int utilityUnused() { return 8; }\n',
+        "test_only.cpp": 'extern "C" int testOnly() { return 9; }\n',
+        "facade.cpp": 'extern "C" int utilityUsed(); extern "C" int facade() { return utilityUsed(); }\n',
+        "main.cpp": 'extern "C" int facade(); int main() { return facade() == 7 ? 0 : 1; }\n',
+        "test_main.cpp": 'extern "C" int testOnly(); int main() { return testOnly() == 9 ? 0 : 1; }\n',
+    }.items():
+        (tmp_path / name).write_text(body)
+    (tmp_path / "CMakeLists.txt").write_text(
+        """cmake_minimum_required(VERSION 3.27)
+project(product_retention LANGUAGES CXX)
+option(BUILD_TESTS "Build test-only component" OFF)
+add_library(common INTERFACE)
+add_library(tllm::common_cuda ALIAS common)
+include(helper.cmake)
+add_tllm_kernel_library(tllm_kernel_utility DEFAULT_ARCHITECTURES SOURCES used.cpp unused.cpp)
+add_tllm_kernel_library(tllm_kernel_product PRODUCT DEFAULT_ARCHITECTURES SOURCES product.cpp
+  LINK_LIBRARIES tllm::kernel_utility)
+if(BUILD_TESTS)
+  add_tllm_kernel_library(tllm_kernel_test_only DEFAULT_ARCHITECTURES SOURCES test_only.cpp)
+  add_executable(testOnlySmoke test_main.cpp)
+  target_link_libraries(testOnlySmoke PRIVATE tllm::kernel_test_only)
+endif()
+add_library(facade SHARED facade.cpp)
+foreach(component IN LISTS TLLM_KERNEL_PRODUCT_TARGETS)
+  target_link_libraries(facade PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${component}>")
+  set_property(TARGET facade PROPERTY LINK_LIBRARY_OVERRIDE_${component} WHOLE_ARCHIVE)
+endforeach()
+add_executable(facadeSmoke main.cpp)
+target_link_libraries(facadeSmoke PRIVATE facade)
+"""
+    )
+    build_dir = tmp_path / "build"
+    subprocess.run(
+        [
+            "cmake",
+            "-S",
+            str(tmp_path),
+            "-B",
+            str(build_dir),
+            "-G",
+            "Ninja",
+            f"-DBUILD_TESTS={'ON' if build_tests else 'OFF'}",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    targets = ["facadeSmoke", *(["testOnlySmoke"] if build_tests else [])]
+    subprocess.run(
+        ["cmake", "--build", str(build_dir), "--target", *targets],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    for target in targets:
+        subprocess.run([str(build_dir / target)], check=True, timeout=30)
+    symbols = subprocess.run(
+        ["nm", "--defined-only", "-D", str(build_dir / "libfacade.so")],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    names = {line.split()[-1] for line in symbols.stdout.splitlines()}
+    assert {"retainedProduct", "utilityUsed", "facade"} <= names
+    assert names.isdisjoint({"utilityUnused", "testOnly"})
 
 
 def test_delegation_names_build_definition_outside_source_directory(tmp_path: Path) -> None:
@@ -581,12 +825,12 @@ def test_extracted_kernel_families_preserve_product_archive_selection(tmp_path: 
         (tmp_path / f"{name}.cpp").write_text(source + "\n")
     (tmp_path / "kernelComponents.cmake").write_text(
         """add_library(explicit_component STATIC explicit.cpp)
-set(TLLM_KERNEL_COMPONENT_TARGETS explicit_component)
+set(TLLM_KERNEL_PRODUCT_TARGETS explicit_component)
 """
     )
     (tmp_path / "residualKernelComponents.cmake").write_text(
         "add_library(residual_component STATIC needed.cpp unused.cpp)\n"
-        "list(APPEND TLLM_KERNEL_COMPONENT_TARGETS residual_component)\n"
+        "list(APPEND TLLM_KERNEL_PRODUCT_TARGETS residual_component)\n"
         'if(CMAKE_SYSTEM_NAME STREQUAL "Linux")\n'
         "  target_link_libraries(residual_component INTERFACE\n"
         "    -Wl,--no-as-needed forced_backend -Wl,--as-needed)\n"
@@ -604,7 +848,7 @@ add_library(kernels_src INTERFACE)
 target_link_libraries(kernels_src INTERFACE ${{residual_kernel_components}})
 endfunction()
 configure_components()
-set(TLLM_FACADE_COMPONENT_TARGETS ${{TLLM_KERNEL_COMPONENT_TARGETS}})
+set(TLLM_FACADE_COMPONENT_TARGETS ${{TLLM_KERNEL_PRODUCT_TARGETS}})
 set(SHARED_TARGET product)
 add_library(product SHARED product.cpp)
 {retention}
