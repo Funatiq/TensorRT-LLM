@@ -53,29 +53,64 @@ foreach(owner common runtime executor batch-manager kernel thop)
   add_custom_target(${owner}-tests)
 endforeach()
 
-function(tllm_assert_test_is_component_local target)
-  get_target_property(link_libraries ${target} LINK_LIBRARIES)
-  # Reject expressions mentioning the full target in any configuration branch.
-  string(REGEX REPLACE "[$<>:,]" ";" link_tokens "${link_libraries}")
-  if("${SHARED_TARGET}" IN_LIST link_tokens)
-    message(
-      FATAL_ERROR
-        "${target} links the full TensorRT-LLM library; use FULL_STACK explicitly"
-    )
+function(tllm_get_link_targets output)
+  set(targets)
+  if("${ARGN}" MATCHES "\\$<")
+    # Inspect literal targets in every configuration branch, retaining :: in
+    # aliases and scanning across semicolons inside expression result lists.
+    # Computed names require the evaluated check-build-graph audit.
+    string(REGEX MATCHALL "[a-zA-Z0-9_./+-]+(::[a-zA-Z0-9_.+-]+)*" candidates
+                 "${ARGN}")
+  else()
+    set(candidates "${ARGN}")
   endif()
-  foreach(dep IN LISTS link_libraries)
-    if(NOT TARGET ${dep})
+  foreach(candidate IN LISTS candidates)
+    if(NOT TARGET "${candidate}")
       continue()
     endif()
-    get_target_property(dep_interface ${dep} INTERFACE_LINK_LIBRARIES)
-    string(REGEX REPLACE "[$<>:,]" ";" dep_interface_tokens "${dep_interface}")
-    if("${SHARED_TARGET}" IN_LIST dep_interface_tokens)
+    get_target_property(aliased_target "${candidate}" ALIASED_TARGET)
+    if(aliased_target)
+      set(candidate "${aliased_target}")
+    endif()
+    list(APPEND targets "${candidate}")
+  endforeach()
+  list(REMOVE_DUPLICATES targets)
+  set(${output}
+      "${targets}"
+      PARENT_SCOPE)
+endfunction()
+
+function(tllm_assert_test_is_component_local target)
+  tllm_get_link_targets(full_library "${SHARED_TARGET}")
+  set(pending_targets "${target}")
+  set(pending_paths "${target}")
+  set(visited)
+  while(pending_targets)
+    list(POP_FRONT pending_targets current)
+    list(POP_FRONT pending_paths path)
+    if("${current}" IN_LIST visited)
+      continue()
+    endif()
+    list(APPEND visited "${current}")
+    if("${current}" IN_LIST full_library)
       message(
         FATAL_ERROR
-          "${target} links ${dep}, which interface-links the full TensorRT-LLM library; use FULL_STACK explicitly"
+          "${target} links the full TensorRT-LLM library through ${path}; use FULL_STACK explicitly"
       )
     endif()
-  endforeach()
+    if(current STREQUAL target)
+      get_target_property(links "${current}" LINK_LIBRARIES)
+    else()
+      get_target_property(links "${current}" INTERFACE_LINK_LIBRARIES)
+    endif()
+    tllm_get_link_targets(dependencies "${links}")
+    foreach(dependency IN LISTS dependencies)
+      if(NOT "${dependency}" IN_LIST visited)
+        list(APPEND pending_targets "${dependency}")
+        list(APPEND pending_paths "${path} -> ${dependency}")
+      endif()
+    endforeach()
+  endwhile()
 endfunction()
 
 function(add_tllm_gtest test_name)
@@ -101,25 +136,8 @@ function(add_tllm_gtest test_name)
   endif()
 
   if(ARG_FULL_STACK)
-    set(link_targets)
-    foreach(link IN LISTS ARG_LINK_LIBRARIES)
-      if(link MATCHES "\\$<")
-        # Inspect each configuration branch and retain namespaces in aliases.
-        string(REGEX MATCHALL "[a-zA-Z0-9_./+-]+(::[a-zA-Z0-9_.+-]+)*"
-                     expression_targets "${link}")
-        list(APPEND link_targets ${expression_targets})
-      else()
-        list(APPEND link_targets "${link}")
-      endif()
-    endforeach()
+    tllm_get_link_targets(link_targets "${ARG_LINK_LIBRARIES}")
     foreach(library IN LISTS link_targets)
-      if(NOT TARGET "${library}")
-        continue()
-      endif()
-      get_target_property(aliased_target "${library}" ALIASED_TARGET)
-      if(aliased_target)
-        set(library "${aliased_target}")
-      endif()
       get_target_property(is_facade_component "${library}"
                           TLLM_FACADE_COMPONENT)
       get_target_property(library_type "${library}" TYPE)
