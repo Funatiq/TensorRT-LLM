@@ -119,12 +119,15 @@ def test_duplicate_kernel_owners_fail_configuration(tmp_path: Path) -> None:
 @pytest.mark.parametrize("source", ["backend/optional.cpp", "backend_extra/unowned.cpp"])
 def test_backend_delegation_has_directory_boundaries(tmp_path: Path, source: str) -> None:
     (tmp_path / "backend").mkdir()
-    (tmp_path / "backend/CMakeLists.txt").write_text("# Optional backend owns its selection.\n")
+    (tmp_path / "backend/CMakeLists.txt").write_text(
+        "file(GLOB sources CONFIGURE_DEPENDS *.cpp)\n"
+        "if(sources)\n  add_library(backend_owner STATIC ${sources})\nendif()\n"
+    )
     path = tmp_path / source
     path.parent.mkdir(exist_ok=True)
     path.write_text("int optional() { return 0; }\n")
     build_dir = configure_kernel_ownership_fixture(
-        tmp_path, "set(delegation DELEGATED_DIRECTORIES backend)"
+        tmp_path, "add_subdirectory(backend)\nset(delegation DELEGATED_DIRECTORIES backend)"
     )
     result = subprocess.run(
         ["cmake", "-S", str(tmp_path), "-B", str(build_dir), "-G", "Ninja"],
@@ -151,6 +154,233 @@ def test_missing_backend_definition_is_rejected(tmp_path: Path) -> None:
     )
     assert result.returncode
     assert "Missing delegated kernel build: missing_backend" in result.stderr
+
+
+@pytest.mark.parametrize("spelling", ["sub/../owned.cpp", "alias.cpp"])
+def test_kernel_ownership_resolves_physical_source_identity(tmp_path: Path, spelling: str) -> None:
+    (tmp_path / "sub").mkdir()
+    if spelling == "alias.cpp":
+        (tmp_path / spelling).symlink_to("owned.cpp")
+    build_dir = configure_kernel_ownership_fixture(
+        tmp_path, f"add_library(other STATIC {spelling})"
+    )
+    result = subprocess.run(
+        ["cmake", "-S", str(tmp_path), "-B", str(build_dir), "-G", "Ninja"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode
+    assert "Kernel source has multiple owners: owned.cpp" in result.stderr
+
+
+@pytest.mark.parametrize("case", ["unconfigured", "unowned", "duplicate", "disabled"])
+def test_delegation_requires_a_validated_inventory(tmp_path: Path, case: str) -> None:
+    backend = tmp_path / "backend"
+    backend.mkdir()
+    (backend / "CMakeLists.txt").write_text(
+        "add_library(backend_owner STATIC kernel.cpp)\n" if case == "duplicate" else ""
+    )
+    (backend / "kernel.cpp").write_text("int backend() { return 3; }\n")
+    extra = "set(delegation DELEGATED_DIRECTORIES backend)"
+    if case != "unconfigured":
+        extra += "\nadd_subdirectory(backend)"
+    if case == "duplicate":
+        extra += "\ntarget_sources(owner PRIVATE backend/kernel.cpp)"
+    if case == "disabled":
+        extra += (
+            '\ntllm_disable_kernel_sources(REASON "Backend disabled" SOURCES backend/kernel.cpp)'
+        )
+    build_dir = configure_kernel_ownership_fixture(tmp_path, extra)
+    result = subprocess.run(
+        ["cmake", "-S", str(tmp_path), "-B", str(build_dir), "-G", "Ninja"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if case == "disabled":
+        assert result.returncode == 0, result.stderr
+    else:
+        assert result.returncode
+        expected = {
+            "unconfigured": "Delegated kernel build was not configured: backend",
+            "unowned": "Kernel source has no explicit owner: backend/kernel.cpp",
+            "duplicate": "Kernel source has multiple owners: backend/kernel.cpp",
+        }
+        assert expected[case] in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("case", "configuration"),
+    [
+        (case, config)
+        for case in ("conditional", "computed", "inactive")
+        for config in ("Debug", "Release")
+    ]
+    + [
+        (case, "Debug")
+        for case in ("forwarded", "variant", "stale_variant", "generated", "unowned_generated")
+    ],
+)
+def test_evaluated_kernel_ownership_before_compilation(
+    tmp_path: Path, configuration: str, case: str
+) -> None:
+    (tmp_path / "other.cpp").write_text("int other() { return 2; }\n")
+    extra = "add_library(other STATIC other.cpp)\n"
+    expected = ""
+    if case in ("conditional", "computed"):
+        source = "owned.cpp" if case == "conditional" else "own$<1:ed>.cpp"
+        extra += f'target_sources(other PRIVATE "$<$<CONFIG:Debug>:${{CMAKE_CURRENT_SOURCE_DIR}}/{source}>")'
+        if configuration == "Debug":
+            expected = "Kernel source has multiple owners: source/owned.cpp"
+    elif case == "forwarded":
+        (tmp_path / "forward.cpp").write_text("int forwarded() { return 3; }\n")
+        extra += "add_library(objects OBJECT forward.cpp)\n"
+        extra += 'target_sources(owner PRIVATE "$<TARGET_OBJECTS:objects>")'
+
+    elif case in ("variant", "stale_variant"):
+        if case == "variant":
+            extra += "target_sources(other PRIVATE owned.cpp)\n"
+        extra += "target_compile_options(other PRIVATE -fsanitize=undefined)\n"
+        source = "owned.cpp"
+        extra += (
+            "tllm_allow_kernel_source_variant(BASE_TARGET owner VARIANT_TARGET other "
+            f'REASON "UBSan" SOURCES {source})'
+        )
+        if case == "stale_variant":
+            expected = "Invalid or stale kernel variant"
+    elif case == "inactive":
+        (tmp_path / "optional.cpp").write_text("int optional() { return 3; }\n")
+        extra += 'target_sources(owner PRIVATE "$<$<CONFIG:Debug>:${CMAKE_CURRENT_SOURCE_DIR}/optional.cpp>")\n'
+        extra += (
+            "set(ownership_options DISABLED_SOURCES "
+            '"$<$<NOT:$<CONFIG:Debug>>:${CMAKE_CURRENT_SOURCE_DIR}/optional.cpp>")'
+        )
+    else:
+        extra += 'set(generated "${CMAKE_CURRENT_BINARY_DIR}/generated.cpp")\n'
+        if case == "unowned_generated":
+            extra += 'set(ownership_options GENERATED_SOURCES "${generated}")\n'
+            expected = "Kernel source has no explicit owner"
+        else:
+            (tmp_path / "template.txt").write_text("int generated() { return 5; }\n")
+            extra += (
+                'add_custom_command(OUTPUT "${generated}" COMMAND "${CMAKE_COMMAND}" -E copy '
+                '"${CMAKE_CURRENT_SOURCE_DIR}/template.txt" "${generated}")\n'
+            )
+            extra += 'add_library(generated_owner OBJECT "${generated}")\n'
+            extra += 'target_sources(other PRIVATE "$<1:${generated}>")\n'
+            expected = "Kernel source has multiple owners: build/generated.cpp"
+    build_dir = configure_kernel_ownership_fixture(tmp_path, extra)
+    configured = subprocess.run(
+        [
+            "cmake",
+            "-S",
+            str(tmp_path),
+            "-B",
+            str(build_dir),
+            "-G",
+            "Ninja",
+            f"-DCMAKE_BUILD_TYPE={configuration}",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if configured.returncode:
+        assert expected, configured.stderr
+        assert expected in " ".join(configured.stderr.split())
+    else:
+        result = subprocess.run(
+            ["cmake", "--build", str(build_dir), "--target", "owner"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if expected:
+            assert result.returncode
+            assert expected in " ".join((result.stdout + result.stderr).split())
+            assert not list(build_dir.rglob("*.o"))
+        else:
+            assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_kernel_ownership_uses_the_requested_multi_config(tmp_path: Path) -> None:
+    extra = """set(CMAKE_CONFIGURATION_TYPES "Debug;Release" CACHE STRING "" FORCE)
+add_library(other STATIC other.cpp)
+target_sources(other PRIVATE "$<$<CONFIG:Release>:${CMAKE_CURRENT_SOURCE_DIR}/owned.cpp>")
+"""
+    (tmp_path / "other.cpp").write_text("int other() { return 2; }\n")
+    build_dir = configure_kernel_ownership_fixture(tmp_path, extra)
+    subprocess.run(
+        ["cmake", "-S", str(tmp_path), "-B", str(build_dir), "-G", "Ninja Multi-Config"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    for configuration in ("Debug", "Release"):
+        result = subprocess.run(
+            ["cmake", "--build", str(build_dir), "--target", "owner", "--config", configuration],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if configuration == "Debug":
+            assert result.returncode == 0, result.stdout + result.stderr
+        else:
+            assert result.returncode
+            assert "Kernel source has multiple owners" in result.stdout + result.stderr
+            assert "configuration: Release" in result.stdout + result.stderr
+            assert not list(build_dir.glob("CMakeFiles/owner.dir/Release/*.o"))
+
+
+def test_external_target_cannot_hide_generator_selected_kernel(tmp_path: Path) -> None:
+    external = tmp_path.parent / (tmp_path.name + "-external")
+    external.mkdir()
+    (external / "CMakeLists.txt").write_text(
+        f'add_library(other STATIC "{tmp_path}/other.cpp" "$<1:{tmp_path}/owned.cpp>")\n'
+    )
+    (tmp_path / "other.cpp").write_text("int other() { return 2; }\n")
+    build_dir = configure_kernel_ownership_fixture(
+        tmp_path, f'add_subdirectory("{external}" external-build)'
+    )
+    subprocess.run(
+        ["cmake", "-S", str(tmp_path), "-B", str(build_dir), "-G", "Ninja"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    result = subprocess.run(
+        ["cmake", "--build", str(build_dir), "--target", "other"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode
+    assert "Kernel source has multiple owners" in result.stdout + result.stderr
+    assert not list(build_dir.rglob("*.o"))
+
+
+def test_missing_kernel_manifest_stops_direct_compilation(tmp_path: Path) -> None:
+    build_dir = configure_kernel_ownership_fixture(tmp_path)
+    subprocess.run(
+        ["cmake", "-S", str(tmp_path), "-B", str(build_dir), "-G", "Ninja"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    next(build_dir.glob("tllm_kernel_ownership-*.tsv")).unlink()
+    result = subprocess.run(
+        ["cmake", "--build", str(build_dir), "--target", "owner"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode
+    assert "Missing kernel source-ownership manifest" in result.stdout + result.stderr
+    assert not list(build_dir.rglob("*.o"))
 
 
 def test_kernel_helper_keeps_implementation_usage_private(tmp_path: Path) -> None:
@@ -213,9 +443,12 @@ def test_delegation_names_build_definition_outside_source_directory(tmp_path: Pa
     (tmp_path / "backend").mkdir()
     (tmp_path / "backend/optional.cpp").write_text("int optional() { return 0; }\n")
     (tmp_path / "backend_build").mkdir()
-    (tmp_path / "backend_build/CMakeLists.txt").write_text("# Backend source selection.\n")
+    (tmp_path / "backend_build/CMakeLists.txt").write_text(
+        "add_library(backend_owner STATIC ../backend/optional.cpp)\n"
+    )
     build_dir = configure_kernel_ownership_fixture(
-        tmp_path, "set(delegation DELEGATED_DIRECTORIES backend=backend_build)"
+        tmp_path,
+        "add_subdirectory(backend_build)\nset(delegation DELEGATED_DIRECTORIES backend=backend_build)",
     )
     result = subprocess.run(
         ["cmake", "-S", str(tmp_path), "-B", str(build_dir), "-G", "Ninja"],
@@ -259,6 +492,8 @@ def test_generated_fmha_objects_survive_private_object_consumer(
     cmake = r"""
 cmake_minimum_required(VERSION 3.20)
 project(forwarded_fmha LANGUAGES CXX)
+function(tllm_disable_kernel_sources)
+endfunction()
 set(CMAKE_CUDA_ARCHITECTURES_ORIG 80 90)
 set(CMAKE_CUDA_MIN_ARCHITECTURE_HAS_FAMILY 100)
 set(TRTLLM_FMHA_GEN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/generated")

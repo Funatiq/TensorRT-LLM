@@ -66,6 +66,15 @@ tllm_add_cubin_archive_sources(
   ARCHS 80 86 89 90 100 120
   IMPLICIT_FAMILY)
 
+file(REAL_PATH "${TRTLLM_FMHA_GEN_DIR}" generated_source_root)
+file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}" fmha_source_root)
+if(NOT generated_source_root STREQUAL fmha_source_root
+   AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cubin/fmha_cubin.cpp")
+  tllm_disable_kernel_sources(
+    REASON "The generated out-of-tree cubin source replaces the in-tree copy"
+    SOURCES cubin/fmha_cubin.cpp)
+endif()
+
 foreach(arch IN ITEMS 80 86 89 90 100 120)
   set(ARCH_ENABLED FALSE)
   set(TARGET_ARCH "")
@@ -82,6 +91,15 @@ foreach(arch IN ITEMS 80 86 89 90 100 120)
   endif()
 
   if(NOT ${ARCH_ENABLED})
+    if(generated_source_root STREQUAL fmha_source_root)
+      file(GLOB disabled_arch_files CONFIGURE_DEPENDS
+           "${TRTLLM_FMHA_GEN_DIR}/fmha_v2_cu/*_sm${arch}.cu")
+      if(disabled_arch_files)
+        tllm_disable_kernel_sources(
+          REASON "Generated FMHA sources for an unselected architecture"
+          SOURCES ${disabled_arch_files})
+      endif()
+    endif()
     continue()
   endif()
 
@@ -136,3 +154,9 @@ foreach(arch IN ITEMS 80 86 89 90 100 120)
         "The FMHA generation step did not produce sources for this arch.")
   endif()
 endforeach()
+
+if(NOT TARGET _context_attention_kernels_120)
+  tllm_disable_kernel_sources(
+    REASON "The SM120 FMHA implementation is not selected" SOURCES
+    skip_softmax_sm120/fused_multihead_flash_attention_ws_sm120.cu)
+endif()

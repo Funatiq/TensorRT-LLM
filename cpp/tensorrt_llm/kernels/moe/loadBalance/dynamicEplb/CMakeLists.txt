@@ -53,6 +53,16 @@ else()
   endif()
 endif()
 
+set(disabled_sources moeRebalanceHaloQ.cu moeRebalanceTma.cu
+                     moeRebalancePlaceholder.cpp)
+list(REMOVE_ITEM disabled_sources ${DYNAMIC_EPLB_SOURCES})
+if(disabled_sources)
+  tllm_disable_kernel_sources(
+    REASON
+    "Dynamic EPLB selects kernels or placeholders by architecture and toolkit"
+    SOURCES ${disabled_sources})
+endif()
+
 list(REMOVE_DUPLICATES DYNAMIC_EPLB_SOURCES)
 add_library(moe_dynamic_eplb_src OBJECT ${DYNAMIC_EPLB_SOURCES})
 

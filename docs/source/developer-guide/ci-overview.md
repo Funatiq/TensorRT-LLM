@@ -93,8 +93,19 @@ Jenkins wheel builds run `check-build-graph` through `scripts/build_wheel.py`,
 including configure-only invocations. C++ tests registered with
 `add_tllm_gtest` also depend on the audit. It checks the configured CMake
 dependency graph and fails the build when a dependency violates the policy.
-Dependency growth, cycles, and unexplained duplicate compilation are advisory
-in CI.
+Dependency growth, cycles, and duplicate compilation outside the registered
+kernel ownership inventory remain advisory in CI. Kernel ownership violations
+are hard errors: checked-in sources need exactly one compilation owner, including
+sources in delegated backends. Feature-disabled sources must be declared, and
+intentional instrumented variants need source- and target-specific exceptions.
+
+The kernel audit resolves existing source symlinks and uses canonical build-tree
+paths for generated files that do not exist yet. It writes
+`tllm_kernel_ownership-<config>.tsv` during generation; the evaluated File API
+sources distinguish compilation from forwarding object-library objects and
+resolve generator expressions for the requested configuration. Project compilation
+depends on `check-build-graph`, so these failures stop a direct component build
+before compiling its sources.
 
 The audit writes `build-graph-<config>.json` in the CMake build directory. The
 CPU unit-test stage runs the audit's regression tests. For local commands,

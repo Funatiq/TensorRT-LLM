@@ -259,10 +259,10 @@ fixtures under `tests/integration/defs/cpp/`, read the scoped
 [C++ test guidance](cpp/tests/AGENTS.md).
 
 `scripts/build_wheel.py` runs `check-build-graph` before building the wheel.
-Executables registered with `add_tllm_gtest` depend on the audit. Their linked
-libraries can compile in parallel with it. The audit enforces transitive
-component and lightweight-test boundaries. Cycles, duplicate compilation, and
-baseline growth are advisory.
+Compilation targets depend on the audit so kernel ownership failures stop direct
+component builds before compilation. The audit enforces transitive component and
+lightweight-test boundaries and registered kernel source ownership. Cycles,
+duplicate compilation outside that inventory, and baseline growth are advisory.
 See [C++ build graph guide](cpp/tests/README.md#audit-the-c-build-graph)
 for profile baselines and component-build measurements.
 

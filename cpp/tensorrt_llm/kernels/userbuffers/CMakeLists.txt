@@ -18,6 +18,15 @@ set(USERBUFFERS_SRCS ub_interface.cpp userbuffersManager.cpp)
 if(ENABLE_MULTI_DEVICE)
   list(APPEND USERBUFFERS_SRCS ipcsocket.cpp ub_allocator.cpp
        userbuffers-host.cpp userbuffers.cu)
+else()
+  tllm_disable_kernel_sources(
+    REASON
+    "Multi-device userbuffers support is disabled"
+    SOURCES
+    ipcsocket.cpp
+    ub_allocator.cpp
+    userbuffers-host.cpp
+    userbuffers.cu)
 endif()
 
 add_library(userbuffers_src STATIC ${USERBUFFERS_SRCS})

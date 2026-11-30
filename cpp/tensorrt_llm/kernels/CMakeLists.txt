@@ -15,6 +15,8 @@
 # the License.
 #
 
+include(kernelSourceOwnership.cmake)
+
 add_subdirectory(cutlass_kernels)
 add_subdirectory(moe)
 add_subdirectory(flashMLA)
@@ -149,7 +151,6 @@ target_link_libraries(kernels_src PUBLIC ${residual_kernel_components}
                                          trtllm_gen_fmha_interface)
 add_cuda_architectures(kernels_src 89)
 
-include(kernelSourceOwnership.cmake)
 get_property(
   kernel_targets
   DIRECTORY

@@ -368,3 +368,28 @@ add_custom_target(cutlass_kernels DEPENDS ${ALL_KERNELS_LIB})
 
 # foreach(target_name moe_gemm_src) process_target(${target_name} true true) #
 # Name, Hopper, Blackwell endforeach()
+
+if(NOT USING_OSS_CUTLASS_LOW_LATENCY_GEMM)
+  tllm_disable_kernel_sources(
+    REASON
+    "OSS low-latency GEMM is disabled"
+    SOURCES
+    low_latency_gemm/low_latency_fp8_gemm_bf16.cu
+    low_latency_gemm/low_latency_fp8_gemm_fp16.cu
+    low_latency_gemm/low_latency_fp8_gemm_fp32.cu)
+endif()
+if(NOT USING_OSS_CUTLASS_FP4_GEMM)
+  tllm_disable_kernel_sources(REASON "OSS FP4 GEMM is disabled" SOURCES
+                              ${FP4_SRC_CU})
+endif()
+if(NOT USING_OSS_CUTLASS_ALLREDUCE_GEMM)
+  tllm_disable_kernel_sources(REASON "OSS all-reduce GEMM is disabled" SOURCES
+                              ${ARGEMM_SRC_CU})
+endif()
+if(NOT USING_OSS_CUTLASS_MOE_GEMM)
+  set(disabled_moe_sources ${GROUPED_SRC_CPP} ${GROUPED_SRC_CU})
+  list(REMOVE_ITEM disabled_moe_sources "${MOE_CUTLASS_DIR}/moe_kernels.cu")
+  tllm_disable_kernel_sources(
+    REASON "OSS MoE GEMM is disabled; the host shim remains enabled" SOURCES
+    ${disabled_moe_sources})
+endif()
