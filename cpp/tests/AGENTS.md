@@ -60,6 +60,12 @@ the production source list and links the production reactor through the
 uninstrumented NIXL wrapper. Treat its results as evidence for the instrumented
 code paths only.
 
+For variants that compile registered kernel sources, declare the exact source
+list and base/variant target pair with `tllm_allow_kernel_source_variant`, including
+a reason. The ownership audit rejects undeclared duplicates and stale variant
+exceptions before compilation. This declaration does not itself instrument a
+target or establish sanitizer coverage.
+
 ### Choose a build target
 
 - `google-tests`: builds all enabled native tests.

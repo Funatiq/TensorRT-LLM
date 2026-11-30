@@ -15,6 +15,8 @@
 # the License.
 #
 
+include(kernelSourceOwnership.cmake)
+
 add_subdirectory(cutlass_kernels)
 add_subdirectory(moe)
 add_subdirectory(flashMLA)
@@ -187,7 +189,6 @@ if("103" IN_LIST CMAKE_CUDA_ARCHITECTURES_ORIG AND NOT FAST_MATH)
   target_sources(kernels_src PRIVATE $<TARGET_OBJECTS:dspark_markov_sm103_src>)
 endif()
 
-include(kernelSourceOwnership.cmake)
 get_property(
   kernel_targets
   DIRECTORY

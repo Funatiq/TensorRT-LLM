@@ -43,6 +43,23 @@ endforeach()
 # skip mmha 48, 80, 96, 104, 112, 144, 160, 192 and 224 for fast build
 if(FAST_BUILD)
   set(extra_heads 256)
+  foreach(
+    head
+    48
+    80
+    96
+    104
+    112
+    144
+    160
+    192
+    224)
+    file(GLOB disabled_heads CONFIGURE_DEPENDS
+         "instantiation/decoderMaskedMultiheadAttention${head}_*.cu")
+    tllm_disable_kernel_sources(
+      REASON "FAST_BUILD omits extra MMHA head dimensions" SOURCES
+      ${disabled_heads})
+  endforeach()
 else()
   set(extra_heads
       48

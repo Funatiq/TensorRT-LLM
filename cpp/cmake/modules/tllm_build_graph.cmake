@@ -54,6 +54,10 @@ function(tllm_add_build_graph_targets)
     CONTENT "${configuration_manifest}")
   foreach(mode check report)
     set(arguments)
+    get_property(kernel_root GLOBAL PROPERTY TLLM_KERNEL_OWNERSHIP_ROOT)
+    if(kernel_root)
+      list(APPEND arguments --require-kernel-ownership)
+    endif()
     if(mode STREQUAL "report")
       list(APPEND arguments --report-only)
     endif()
@@ -61,8 +65,8 @@ function(tllm_add_build_graph_targets)
       ${mode}-build-graph
       COMMAND
         "${Python3_EXECUTABLE}"
-        "${PROJECT_SOURCE_DIR}/../scripts/check_cpp_build_graph.py" --build-dir
-        "${CMAKE_BINARY_DIR}" --config "$<CONFIG>" --report
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../scripts/check_cpp_build_graph.py"
+        --build-dir "${CMAKE_BINARY_DIR}" --config "$<CONFIG>" --report
         "${CMAKE_BINARY_DIR}/build-graph-$<CONFIG>.json" ${arguments}
       VERBATIM)
   endforeach()

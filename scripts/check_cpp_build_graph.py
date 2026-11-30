@@ -16,7 +16,8 @@
 """Audit the evaluated C++ build graph without importing TensorRT-LLM.
 
 Hard boundaries are checked on every invocation. Cycles, duplicate compilation,
-and baseline growth are advisory unless --strict is requested. Reports describe
+and baseline growth are advisory unless --strict is requested. Registered kernel
+source-ownership violations are hard errors in every configuration. Reports describe
 CMake build dependencies, including custom/build-order dependencies, rather than
 inferring an architectural layer from a source directory.
 """
@@ -59,6 +60,7 @@ class BuildGraph:
     tests: dict[str, str]
     source_root: Path
     build_root: Path
+    kernel_ownership: dict | None = None
 
     def paths(self, start: str) -> dict[str, list[str]]:
         """Return shortest dependency paths, traversing vendor targets as well."""
@@ -257,7 +259,13 @@ def load_graph(build_dir: Path, configuration: str | None = None) -> BuildGraph:
         if name not in targets:
             raise ValueError(f"Test manifest target {name} is absent from configuration")
         tests[name] = mode
-    return BuildGraph(targets, profile, tests, source_root, build_root)
+    manifest = build_root / f"tllm_kernel_ownership-{selected['name']}.tsv"
+    kernel_ownership = None
+    if manifest.is_file():
+        kernel_ownership = _read_kernel_ownership(manifest, source_root, build_root)
+    elif "kernels_src" in targets and (source_root / "tensorrt_llm/kernels").is_dir():
+        raise ValueError("Missing kernel source-ownership manifest; reconfigure the project")
+    return BuildGraph(targets, profile, tests, source_root, build_root, kernel_ownership)
 
 
 def matches(name: str, patterns: list[str]) -> bool:
@@ -353,14 +361,104 @@ def audit(graph: BuildGraph, policy: dict) -> tuple[list[str], list[str]]:
 
     for cycle in find_cycles(graph):
         warnings.append(f"Dependency cycle: {', '.join(cycle)}")
+    kernel_variants: dict[str, set[str]] = defaultdict(set)
+    if graph.kernel_ownership:
+        for source, base, variant, _ in graph.kernel_ownership["variant"]:
+            kernel_variants[source].update((base, variant))
     for source, owners in source_owners(graph).items():
+        if set(owners) == kernel_variants[source]:
+            continue
         if len(owners) > 1 and not any(
             fnmatch.fnmatchcase(source, exception["source"])
             and set(owners) <= set(exception["targets"])
             for exception in policy.get("duplicate_source_allowlist", [])
         ):
             warnings.append(f"Source compiled by multiple targets: {source}: {', '.join(owners)}")
+    errors.extend(audit_kernel_ownership(graph))
     return sorted(set(errors)), sorted(set(warnings))
+
+
+def _read_kernel_ownership(manifest: Path, source_root: Path, build_root: Path) -> dict:
+    records = {
+        key: [] for key in ("root", "inventory", "generated", "disabled", "target", "variant")
+    }
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        fields = line.split("\t")
+        kind = fields[0]
+        if kind not in records or len(fields) != (5 if kind == "variant" else 2):
+            raise ValueError(f"Invalid kernel ownership record: {line}")
+        if fields[1]:
+            records[kind].append(fields[1:] if kind == "variant" else fields[1])
+    if len(records["root"]) != 1:
+        raise ValueError("Kernel ownership manifest requires one source root")
+    root = Path(records["root"][0])
+    for kind in ("inventory", "generated", "disabled"):
+        records[kind] = {
+            normalized_path(root / entry, source_root, build_root)
+            for value in records[kind]
+            for entry in value.split(";")
+            if entry
+        }
+    records["variant"] = [
+        (normalized_path(root / source, source_root, build_root), base, variant, reason)
+        for source, base, variant, reason in records["variant"]
+    ]
+    return records
+
+
+def audit_kernel_ownership(graph: BuildGraph) -> list[str]:
+    """Check compilation owners, not object forwarding, for the selected config."""
+    registration = graph.kernel_ownership
+    if registration is None:
+        return []
+    errors = []
+    selected_targets = set(registration["target"])
+    unknown_targets = selected_targets - graph.targets.keys()
+    if unknown_targets:
+        errors.append(f"Kernel ownership targets are absent: {', '.join(sorted(unknown_targets))}")
+    inventory = registration["inventory"] | registration["generated"]
+    # Generated sources can be absent on disk until their custom command runs.
+    # Their build-tree path (with existing ancestors resolved) is their identity.
+    inventory |= {
+        source
+        for target in selected_targets & graph.targets.keys()
+        for source in graph.targets[target].sources
+        if source.endswith((".cpp", ".cu"))
+    }
+    owners: dict[str, set[str]] = defaultdict(set)
+    for name, target in graph.targets.items():
+        for source in target.sources:
+            if source in inventory:
+                owners[source].add(name)
+    allowed: dict[str, set[str]] = defaultdict(set)
+    for source, base, variant, reason in registration["variant"]:
+        if (
+            not reason.strip()
+            or base == variant
+            or source not in inventory
+            or not {base, variant} <= owners[source]
+        ):
+            errors.append(f"Invalid or stale kernel variant: {source}: {base}, {variant}")
+        else:
+            allowed[source].update((base, variant))
+    disabled = registration["disabled"]
+    for source in sorted(disabled - inventory):
+        errors.append(f"Disabled kernel source is not in the inventory: {source}")
+    for source in sorted(inventory):
+        names = owners[source]
+        if source in disabled:
+            if names:
+                errors.append(
+                    f"Disabled kernel source has an owner: {source}: {', '.join(sorted(names))}"
+                )
+        elif not names:
+            errors.append(f"Kernel source has no explicit owner: {source}")
+        elif len(names) > 1 and names != allowed[source]:
+            errors.append(
+                f"Kernel source has multiple owners: {source}: {', '.join(sorted(names))}"
+            )
+    configuration = graph.configuration["configuration"]
+    return [f"{error} (configuration: {configuration or '<default>'})" for error in errors]
 
 
 def source_owners(graph: BuildGraph) -> dict[str, list[str]]:
@@ -453,6 +551,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-dir", type=Path, required=True)
     parser.add_argument("--config", help="CMake configuration for multi-config generators")
+    parser.add_argument(
+        "--require-kernel-ownership",
+        action="store_true",
+        help="Require the generated kernel ownership manifest",
+    )
     parser.add_argument("--policy", type=Path, default=DEFAULT_POLICY)
     parser.add_argument("--baseline", type=Path, help="Compare against this exact configuration")
     parser.add_argument("--update-baseline", action="store_true")
@@ -464,6 +567,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         graph = load_graph(args.build_dir, args.config)
+        if args.require_kernel_ownership and graph.kernel_ownership is None:
+            raise ValueError("Missing kernel source-ownership manifest; reconfigure the project")
         policy = read_json(args.policy)
         current = snapshot(graph)
         errors, warnings = audit(graph, policy)
