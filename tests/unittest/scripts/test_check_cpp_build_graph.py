@@ -310,7 +310,8 @@ def test_cli_baseline_report_and_strict_rollout(tmp_path: Path) -> None:
     assert checker.main([*arguments, "--strict", "--report-only"]) == 0
 
 
-def test_cmake_query_and_transitive_guard_end_to_end(tmp_path: Path) -> None:
+@pytest.mark.parametrize("dependency", ["tensorrt_llm", "tensor$<1:rt_llm>"])
+def test_cmake_query_and_transitive_guard_end_to_end(tmp_path: Path, dependency: str) -> None:
     if not shutil.which("cmake") or not shutil.which("ninja"):
         pytest.skip("CMake and Ninja are needed for the evaluated-graph regression")
     source = tmp_path / "fixture"
@@ -322,7 +323,7 @@ include("{REPO_ROOT}/cpp/cmake/modules/tllm_build_graph.cmake")
 set(Python3_EXECUTABLE "{sys.executable}")
 add_library(tensorrt_llm STATIC file.cpp)
 add_library(tllm_common_error INTERFACE)
-target_link_libraries(tllm_common_error INTERFACE $<$<CONFIG:Debug>:tensorrt_llm>)
+target_link_libraries(tllm_common_error INTERFACE $<$<CONFIG:Debug>:{dependency}>)
 add_executable(tinyTest file.cpp)
 target_link_libraries(tinyTest PRIVATE tllm_common_error)
 set_property(GLOBAL PROPERTY TLLM_BUILD_GRAPH_TEST_MANIFEST "tinyTest\\tcomponent\\n")
@@ -493,32 +494,13 @@ def test_transport_library_is_not_mistaken_for_facade(tmp_path: Path, policy: di
     assert checker.audit(checker.load_graph(build_dir), policy)[0] == []
 
 
-@pytest.mark.parametrize(
-    ("full_stack", "library", "accepted"),
-    [
-        (True, "component", False),
-        (True, "tllm::component", False),
-        (True, "object_component", False),
-        (True, "$<LINK_LIBRARY:WHOLE_ARCHIVE,tllm::component>", False),
-        (True, "$<$<BOOL:1>:tllm::component>", False),
-        (True, "$<IF:$<BOOL:0>,tllm::standalone,tllm::component>", False),
-        (True, "headers", True),
-        (True, "tllm::headers", True),
-        (True, "external", True),
-        (True, "test_support", True),
-        (True, "$<LINK_LIBRARY:WHOLE_ARCHIVE,test_support>", True),
-        (True, "tllm::standalone", True),
-        (True, "", True),
-        (False, "tllm::component", True),
-    ],
-)
-def test_gtest_full_stack_component_links(
-    tmp_path: Path, full_stack: bool, library: str, accepted: bool
-) -> None:
+def _configure_gtest_links(
+    tmp_path: Path, full_stack: bool, library: str, setup: str = ""
+) -> subprocess.CompletedProcess[str]:
     if not shutil.which("cmake"):
         pytest.skip("CMake is required for test helper integration coverage")
     module = (REPO_ROOT / "cpp/tests/CMakeLists.txt").read_text()
-    start = module.index("function(tllm_assert_test_is_component_local target)")
+    start = module.index("function(tllm_get_link_targets output)")
     end = module.index("add_subdirectory(unit_tests)", start)
     (tmp_path / "helper.cmake").write_text(module[start:end])
     (tmp_path / "test.cpp").write_text("int main() { return 0; }\n")
@@ -529,6 +511,7 @@ def test_gtest_full_stack_component_links(
 project(gtest_link_guard LANGUAGES CXX)
 set(SHARED_TARGET facade)
 add_library(facade SHARED test.cpp)
+add_library(tllm::facade ALIAS facade)
 add_library(component STATIC test.cpp)
 add_library(tllm::component ALIAS component)
 add_library(object_component OBJECT test.cpp)
@@ -548,16 +531,154 @@ function(gtest_discover_tests)
 endfunction()
 include(helper.cmake)
 add_tllm_gtest(exampleTest {mode} SOURCES test.cpp {links})
+{setup}
 """
     )
-    result = subprocess.run(
+    return subprocess.run(
         ["cmake", "-S", str(tmp_path), "-B", str(tmp_path / "build")],
         capture_output=True,
         text=True,
         timeout=30,
     )
+
+
+@pytest.mark.parametrize(
+    ("full_stack", "library", "accepted"),
+    [
+        (True, "component", False),
+        (True, "tllm::component", False),
+        (True, "object_component", False),
+        (True, "$<LINK_LIBRARY:WHOLE_ARCHIVE,tllm::component>", False),
+        (True, "$<$<BOOL:1>:tllm::component>", False),
+        (True, "$<IF:$<BOOL:0>,tllm::standalone,tllm::component>", False),
+        (True, "$<IF:$<BOOL:1>,standalone;tllm::component,headers>", False),
+        (True, "headers", True),
+        (True, "tllm::headers", True),
+        (True, "external", True),
+        (True, "test_support", True),
+        (True, "$<LINK_LIBRARY:WHOLE_ARCHIVE,test_support>", True),
+        (True, "tllm::standalone", True),
+        (True, "", True),
+        (False, "tllm::component", True),
+    ],
+)
+def test_gtest_full_stack_component_links(
+    tmp_path: Path, full_stack: bool, library: str, accepted: bool
+) -> None:
+    result = _configure_gtest_links(tmp_path, full_stack, library)
     if accepted:
         assert result.returncode == 0, result.stderr
     else:
         assert result.returncode != 0
         assert "FULL_STACK cannot be combined with component LINK_LIBRARIES" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "library",
+    [
+        "facade",
+        "tllm::facade",
+        "$<LINK_ONLY:facade>",
+        "$<LINK_LIBRARY:WHOLE_ARCHIVE,tllm::facade>",
+        "$<$<BOOL:0>:tllm::facade>",
+        "$<IF:$<BOOL:1>,standalone,$<$<CONFIG:Debug>:tllm::facade>>",
+        "$<IF:$<BOOL:1>,standalone;tllm::facade,headers>",
+    ],
+)
+def test_gtest_component_rejects_direct_facade_links(tmp_path: Path, library: str) -> None:
+    result = _configure_gtest_links(tmp_path, False, library)
+    assert result.returncode != 0
+    diagnostic = " ".join(result.stderr.split())
+    assert "exampleTest -> facade; use FULL_STACK explicitly" in diagnostic
+
+
+@pytest.mark.parametrize(
+    "library",
+    [
+        "wrapper",
+        "tllm::wrapper",
+        "$<LINK_ONLY:tllm::wrapper>",
+        "$<LINK_LIBRARY:WHOLE_ARCHIVE,tllm::wrapper>",
+        "$<IF:$<BOOL:0>,tllm::wrapper,standalone>",
+        "$<IF:$<BOOL:0>,standalone;tllm::wrapper,headers>",
+    ],
+)
+def test_gtest_component_rejects_transitive_facade_links(tmp_path: Path, library: str) -> None:
+    result = _configure_gtest_links(
+        tmp_path,
+        False,
+        library,
+        """add_library(wrapper INTERFACE)
+add_library(tllm::wrapper ALIAS wrapper)
+add_library(bridge STATIC test.cpp)
+add_library(tllm::bridge ALIAS bridge)
+target_link_libraries(wrapper INTERFACE "$<LINK_ONLY:tllm::bridge>")
+target_link_libraries(bridge PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,tllm::facade>")
+""",
+    )
+    assert result.returncode != 0
+    diagnostic = " ".join(result.stderr.split())
+    assert "exampleTest -> wrapper -> bridge -> facade; use FULL_STACK explicitly" in diagnostic
+
+
+def test_gtest_component_rejects_imported_interface_facade_link(tmp_path: Path) -> None:
+    result = _configure_gtest_links(
+        tmp_path,
+        False,
+        "external",
+        'target_link_libraries(external INTERFACE "$<TARGET_NAME_IF_EXISTS:tllm::facade>")',
+    )
+    assert result.returncode != 0
+    diagnostic = " ".join(result.stderr.split())
+    assert "exampleTest -> external -> facade; use FULL_STACK explicitly" in diagnostic
+
+
+@pytest.mark.parametrize("forbidden", [False, True])
+def test_gtest_component_interface_cycles(tmp_path: Path, forbidden: bool) -> None:
+    extra_link = (
+        'target_link_libraries(second INTERFACE "$<LINK_ONLY:tllm::facade>")' if forbidden else ""
+    )
+    result = _configure_gtest_links(
+        tmp_path,
+        False,
+        "tllm::first",
+        f"""add_library(first INTERFACE)
+add_library(tllm::first ALIAS first)
+add_library(second INTERFACE)
+target_link_libraries(first INTERFACE second)
+target_link_libraries(second INTERFACE tllm::first)
+{extra_link}
+""",
+    )
+    if forbidden:
+        assert result.returncode != 0
+        diagnostic = " ".join(result.stderr.split())
+        assert "exampleTest -> first -> second -> facade; use FULL_STACK explicitly" in diagnostic
+    else:
+        assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    "library",
+    [
+        "tllm::standalone",
+        "$<LINK_ONLY:tllm::standalone>",
+        "$<LINK_LIBRARY:WHOLE_ARCHIVE,tllm::standalone>",
+        "$<IF:$<BOOL:1>,tllm::standalone,headers>",
+        "external",
+        "pthread",
+    ],
+)
+def test_gtest_component_allows_local_and_external_links(tmp_path: Path, library: str) -> None:
+    result = _configure_gtest_links(tmp_path, False, library)
+    assert result.returncode == 0, result.stderr
+
+
+def test_gtest_full_stack_allows_transitive_facade_link(tmp_path: Path) -> None:
+    result = _configure_gtest_links(
+        tmp_path,
+        True,
+        "test_support",
+        "target_link_libraries(test_support PRIVATE tllm::facade)",
+    )
+    assert result.returncode == 0, result.stderr
