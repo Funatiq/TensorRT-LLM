@@ -6,6 +6,7 @@ import multiprocessing
 import os
 import subprocess
 import sys
+import textwrap
 import time
 import uuid
 import weakref
@@ -127,24 +128,55 @@ def ctx_gen_kv_cache_dtype(request):
     for library in sorted((Path(tensorrt_llm.__file__).parent /
                            "libs").glob("libtensorrt_llm_*_wrapper.so"))
 ])
-def test_cache_transceiver_wrapper_load_and_exit(wrapper_library):
+def test_cache_transceiver_wrapper_load_and_exit(wrapper_library: Path) -> None:
     # Match the package's torch-first loading of wheel-provided CUDA/NCCL
-    # dependencies, then run static destructors in a fresh process.
-    result = subprocess.run([
-        sys.executable,
-        "-c",
-        "import ctypes, os, resource, sys; "
-        "resource.setrlimit(resource.RLIMIT_CORE, (0, 0)); "
-        "import torch; "
-        "host = ctypes.CDLL(sys.argv[1], mode=os.RTLD_GLOBAL | os.RTLD_NOW); "
-        "wrapper = ctypes.CDLL(sys.argv[2], mode=os.RTLD_LOCAL | os.RTLD_NOW)",
-        wrapper_library.parent / "libtensorrt_llm.so",
-        wrapper_library,
-    ],
-                            capture_output=True,
-                            text=True,
-                            timeout=30)
-    assert result.returncode == 0, result.stdout + result.stderr
+    # dependencies. Eager loading runs static initializers; normal process exit
+    # runs static destructors with both libraries loaded.
+    script = textwrap.dedent("""\
+        import ctypes
+        import os
+        import resource
+        import sys
+
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        import torch
+
+        libraries = [
+            (sys.argv[1], os.RTLD_GLOBAL | os.RTLD_NOW),
+            (sys.argv[2], os.RTLD_LOCAL | os.RTLD_NOW),
+        ]
+        if sys.argv[3] == "wrapper-first":
+            libraries.reverse()
+        handles = [ctypes.CDLL(path, mode=mode) for path, mode in libraries]
+        print("WRAPPER-COEXISTENCE-READY", flush=True)
+        """)
+    # Resolve sibling package dependencies independently of either library's
+    # load order and RUNPATH. The child loader reads this at process startup.
+    env = os.environ.copy()
+    library_paths = [str(wrapper_library.parent)]
+    if env.get("LD_LIBRARY_PATH"):
+        library_paths.append(env["LD_LIBRARY_PATH"])
+    env["LD_LIBRARY_PATH"] = os.pathsep.join(library_paths)
+
+    for load_order in ("host-first", "wrapper-first"):
+        result = subprocess.run([
+            sys.executable,
+            "-c",
+            script,
+            wrapper_library.parent / "libtensorrt_llm.so",
+            wrapper_library,
+            load_order,
+        ],
+                                capture_output=True,
+                                text=True,
+                                timeout=30,
+                                env=env)
+        diagnostic = (f"{wrapper_library.name}, {load_order}: "
+                      f"exit code {result.returncode}\n"
+                      f"{result.stdout}{result.stderr}")
+        assert result.returncode == 0, diagnostic
+        output_lines = result.stdout.splitlines()
+        assert "WRAPPER-COEXISTENCE-READY" in output_lines, diagnostic
 
 
 @pytest.mark.timeout(120)

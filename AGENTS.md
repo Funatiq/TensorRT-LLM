@@ -43,6 +43,12 @@ Python and C++ codebase with a PyTorch execution path.
   description, not in code comments. Code comments should explain the code as it stands for a future reader,
   not narrate how it got there.
 - Set `LLM_MODELS_ROOT` env var when running tests that need model weights
+- When extracting components used by transport wrappers, validate coexistence
+  with `libtensorrt_llm.so` using matching build artifacts and transport dependencies.
+  Run the [wrapper load-and-exit smoke test](tests/unittest/others/test_kv_cache_transceiver.py)
+  in fresh processes for both supported load orders and require normal exit.
+  This checks static initialization and teardown. Exercise affected transport
+  initialization separately and report unavailable optional-transport coverage.
 
 ## Common Commands
 
