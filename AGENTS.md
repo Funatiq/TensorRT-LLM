@@ -57,6 +57,12 @@ Python and C++ codebase with a PyTorch execution path.
   matrix; fewest and cheapest GPUs (none if possible); pre-merge CI only if it must block merges.
   Report its measured runtime and GPUs in the PR. Details in
   [test guidance](tests/AGENTS.md#minimize-runtime-and-hardware-use).
+- When extracting components used by transport wrappers, validate coexistence
+  with `libtensorrt_llm.so` using matching build artifacts and transport dependencies.
+  Run the [wrapper load-and-exit smoke test](tests/unittest/others/test_kv_cache_transceiver.py)
+  in fresh processes for both supported load orders and require normal exit.
+  This checks static initialization and teardown. Exercise affected transport
+  initialization separately and report unavailable optional-transport coverage.
 
 ## Common Commands
 
