@@ -129,11 +129,6 @@ if(ENABLE_NVSHMEM)
   include_directories(/usr/include/nvshmem/)
 endif()
 
-if(NOT WIN32)
-  set(DECODER_SHARED_TARGET_0 decoder_attention_0)
-  set(DECODER_SHARED_TARGET_1 decoder_attention_1)
-endif()
-
 # Build internal cutlass kernels as subproject
 if(INTERNAL_CUTLASS_KERNELS_PATH)
   set(BUILD_INTERNAL_CUTLASS_KERNELS ON)
@@ -242,9 +237,7 @@ set(TRTLLM_LINK_LIBS
     csa2_sparse_context_src
     csa2_sparse_decode_src
     fusedSamplingKernels_src
-    mhcKernels_src
-    ${DECODER_SHARED_TARGET_0}
-    ${DECODER_SHARED_TARGET_1})
+    mhcKernels_src)
 if(USING_OSS_CUTLASS_LOW_LATENCY_GEMM)
   set(TRTLLM_LINK_LIBS ${TRTLLM_LINK_LIBS} low_latency_gemm_src)
   message(STATUS "USING_OSS_CUTLASS_LOW_LATENCY_GEMM")

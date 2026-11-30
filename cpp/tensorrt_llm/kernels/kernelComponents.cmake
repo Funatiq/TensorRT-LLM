@@ -24,63 +24,7 @@ target_include_directories(
             ${PROJECT_SOURCE_DIR}/tensorrt_llm/cutlass_extensions/include)
 target_link_libraries(tllm_kernel_cutlass_headers INTERFACE tllm::common_cuda)
 
-# Choose DEFAULT_ARCHITECTURES or EXTRA_ARCHITECTURES explicitly. Extra native
-# architectures are appended only when requested in the build's original SM set.
-# COMPILE_OPTIONS are private; callers guard language-specific options
-# themselves. PRODUCT opts into facade whole-archive retention. Ordinary utility
-# dependencies can serve production through normal archive extraction without
-# this opt-in.
-function(add_tllm_kernel_library target)
-  set(options PRODUCT DEFAULT_ARCHITECTURES)
-  set(multi_value_args SOURCES LINK_LIBRARIES PUBLIC_LINK_LIBRARIES
-                       INCLUDE_DIRECTORIES EXTRA_ARCHITECTURES COMPILE_OPTIONS)
-  cmake_parse_arguments(PARSE_ARGV 1 ARG "${options}" "" "${multi_value_args}")
-  if(ARG_UNPARSED_ARGUMENTS OR ARG_KEYWORDS_MISSING_VALUES)
-    message(FATAL_ERROR "${target}: invalid or incomplete kernel arguments")
-  endif()
-  if(NOT ARG_SOURCES)
-    message(FATAL_ERROR "${target}: explicit kernel sources are required")
-  endif()
-  if(ARG_DEFAULT_ARCHITECTURES AND ARG_EXTRA_ARCHITECTURES)
-    message(
-      FATAL_ERROR "${target}: architecture policies are mutually exclusive")
-  endif()
-  if(NOT ARG_DEFAULT_ARCHITECTURES AND NOT ARG_EXTRA_ARCHITECTURES)
-    message(
-      FATAL_ERROR
-        "${target}: choose DEFAULT_ARCHITECTURES or EXTRA_ARCHITECTURES")
-  endif()
-
-  set(sources)
-  foreach(source IN LISTS ARG_SOURCES)
-    list(APPEND sources "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${source}")
-  endforeach()
-  add_library(${target} STATIC ${sources})
-  string(REGEX REPLACE "^tllm_" "tllm::" alias ${target})
-  add_library(${alias} ALIAS ${target})
-  target_link_libraries(
-    ${target}
-    PUBLIC tllm::common_cuda ${ARG_PUBLIC_LINK_LIBRARIES}
-    PRIVATE ${ARG_LINK_LIBRARIES})
-  target_include_directories(${target} PRIVATE ${ARG_INCLUDE_DIRECTORIES})
-  target_compile_features(${target} PUBLIC cxx_std_20)
-  target_compile_options(
-    ${target} PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>
-                      ${ARG_COMPILE_OPTIONS})
-  set_target_properties(
-    ${target}
-    PROPERTIES POSITION_INDEPENDENT_CODE ON CUDA_STANDARD 20
-               CUDA_STANDARD_REQUIRED ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
-  if(ARG_EXTRA_ARCHITECTURES)
-    add_cuda_architectures(${target} ${ARG_EXTRA_ARCHITECTURES})
-  endif()
-
-  if(ARG_PRODUCT)
-    set(TLLM_KERNEL_PRODUCT_TARGETS
-        ${TLLM_KERNEL_PRODUCT_TARGETS} ${target}
-        PARENT_SCOPE)
-  endif()
-endfunction()
+include(tllm_kernel_library)
 
 if(ENABLE_MULTI_DEVICE)
   add_tllm_kernel_library(
@@ -260,36 +204,7 @@ add_tllm_kernel_library(
   LINK_LIBRARIES
   tllm::kernel_cutlass_headers)
 
-# Cascade follows the decoder SM set. Linux shard 0 retains it; Windows uses the
-# facade.
-set(cascade_product_policy)
-if(WIN32)
-  set(cascade_product_policy PRODUCT)
-endif()
-add_tllm_kernel_library(
-  tllm_kernel_cascade_attention
-  ${cascade_product_policy}
-  DEFAULT_ARCHITECTURES
-  SOURCES
-  decoderMaskedMultiheadAttention/cascadeAttentionKernel.cu
-  LINK_LIBRARIES
-  tllm::common_environment)
-
-if(WIN32)
-  set(mmha_targets tllm::kernel_mmha_instantiations)
-  list(APPEND TLLM_KERNEL_PRODUCT_TARGETS tllm_kernel_mmha_instantiations)
-else()
-  set(mmha_targets ${DECODER_SHARED_TARGET_0} ${DECODER_SHARED_TARGET_1})
-endif()
-add_tllm_kernel_library(
-  tllm_kernel_mmha
-  PRODUCT
-  EXTRA_ARCHITECTURES
-  89
-  SOURCES
-  decoderMaskedMultiheadAttention.cu
-  LINK_LIBRARIES
-  ${mmha_targets})
+tllm_add_attention_decode_component()
 
 list(APPEND TLLM_KERNEL_PRODUCT_TARGETS trtllm_gen_fmha)
 
