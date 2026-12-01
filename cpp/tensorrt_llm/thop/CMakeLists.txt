@@ -409,6 +409,7 @@ target_link_libraries(
           th_utils
           ${Python3_LIBRARIES}
           ${SHARED_TARGET}
+          kernels_src
           pg_utils
           th_tensor_allocators
           th_cublas
